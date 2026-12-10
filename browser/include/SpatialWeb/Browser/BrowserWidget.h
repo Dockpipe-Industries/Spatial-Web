@@ -6,10 +6,12 @@
 #include <QHash>
 #include <QPointer>
 #include <QSet>
+#include <QSslCertificate>
 #include <QUrl>
 #include <QWidget>
 #include <QWebEnginePage>
 #include <memory>
+#include <functional>
 
 class BrowserDownloads;
 class BrowserTabBar;
@@ -26,11 +28,32 @@ class QTemporaryDir;
 class QWebEngineProfile;
 class QWebEngineView;
 
+// Native trusted host configuration. Never expose this structure to web content.
+struct BrowserSessionOptions {
+    QString contextId;
+    // Empty preserves temporary session-only storage. Otherwise an absolute,
+    // private, exclusively owned directory is required.
+    QString persistentStoragePath;
+    bool restoreSession = true;
+    // Trusted host supplied CA anchors, scoped to this profile. Requires Qt 6.10.
+    // Does not replace the platform roots or encode platform distrust rules.
+    QList<QSslCertificate> additionalTrustedCertificates;
+    // Disable native extension package networking when the host only authorizes
+    // the renderer's network route. All widget extension dialogs are blocked.
+    bool allowExtensionInstallation = true;
+    // Called on the GUI thread for every new page, before its first navigation.
+    // Captured resources must outlive the widget and any detached tabs.
+    std::function<void(QWebEnginePage *)> configurePage;
+};
+
 class SPATIAL_WEB_BROWSER_EXPORT BrowserWidget final : public QWidget {
     Q_OBJECT
 public:
     explicit BrowserWidget(QWidget *parent = nullptr);
+    explicit BrowserWidget(const BrowserSessionOptions &options, QWidget *parent = nullptr);
     ~BrowserWidget() override;
+    bool saveSession(QString *error = nullptr) const;
+    QString sessionError() const { return m_sessionError; }
     void navigate(const QUrl &url);
     QWebEngineView *activeView() const { return m_view; }
     void setChromeVisible(bool visible);
@@ -59,6 +82,7 @@ private:
     };
     void buildChrome();
     void createSession();
+    void restoreSession();
     void destroySession();
     bool hasSharedSession() const;
     QWebEngineView *addTab(const QUrl &url = {});
@@ -73,6 +97,7 @@ private:
     void showFind();
     void findText(bool backwards = false);
     void showHistory();
+    void showDeveloperTools();
     void showExtensions();
     void showSettings();
     void applyPreferences();
@@ -86,6 +111,8 @@ private:
     void setViewportWidth(int width);
     QMenu *createMenu();
 
+    BrowserSessionOptions m_sessionOptions;
+    QString m_sessionError;
     std::shared_ptr<BrowserSession> m_session;
     QHash<QWebEngineView *, std::shared_ptr<BrowserSession>> m_tabSessions;
     QWebEngineProfile *m_profile = nullptr;

@@ -46,7 +46,7 @@ class CandidatePublisherTests(unittest.TestCase):
             metadata = {
                 "schema": 1,
                 "product": "SpatialWebProjectionSDK" if len(module.PLATFORMS) == 1 else "SpatialWebBrowserSDK",
-                "version": "0.1.0",
+                "version": "0.1.0" if len(module.PLATFORMS) == 1 else "0.2.0",
                 "platform": platform,
                 "qt_version": "6.10.3",
                 "source_repository": module.REPOSITORY,
@@ -126,6 +126,19 @@ class CandidatePublisherTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 module.validate(directory, self.source_sha)
             receipt.unlink()
+            with self.assertRaises(ValueError):
+                module.validate(directory, self.source_sha)
+
+    def test_browser_rejects_previous_abi_receipt(self):
+        module = load_publisher("browser")
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            self.fixture(module, directory)
+            self.assertIn("SpatialWebBrowserSDK-0.2.0-linux-amd64.tar.gz", module.ASSETS)
+            receipt = directory / "SpatialWebBrowserSDK-0.2.0-linux-amd64.release.json"
+            metadata = json.loads(receipt.read_text())
+            metadata["version"] = "0.1.0"
+            receipt.write_text(json.dumps(metadata))
             with self.assertRaises(ValueError):
                 module.validate(directory, self.source_sha)
 

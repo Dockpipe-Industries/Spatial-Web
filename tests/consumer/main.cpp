@@ -69,5 +69,16 @@ int main(int argc, char **argv)
     if (!profile || view->page()->profile() != profile)
         return 6;
     second.reset();
-    return profile.isNull() ? 0 : 7;
+    if (!profile.isNull())
+        return 7;
+
+    BrowserSessionOptions isolatedOptions;
+    isolatedOptions.contextId = QStringLiteral("installed-consumer");
+    isolatedOptions.persistentStoragePath = storage.filePath(QStringLiteral("isolated"));
+    isolatedOptions.allowExtensionInstallation = false;
+    BrowserWidget isolated(isolatedOptions);
+    if (!isolated.activeView() || !isolated.sessionError().isEmpty() || !isolated.saveSession())
+        return 11;
+
+    return 0;
 }

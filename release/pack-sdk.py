@@ -11,6 +11,8 @@ import os
 import subprocess
 import tempfile
 
+from sdk_version import BROWSER_SDK_VERSION
+
 
 def digest(path):
     checksum = hashlib.sha256()
@@ -47,7 +49,8 @@ def pack(sdk, output, variant, platform, source_sha, build_directory):
     if variant == "browser" and (sdk / "lib/cmake/SpatialWebProjection").exists():
         raise ValueError("Ordinary Browser SDK cannot include optional Projection")
     product = "SpatialWebBrowserSDK" if variant == "browser" else "SpatialWebProjectionSDK"
-    stem = product + "-0.1.0-" + platform
+    version = BROWSER_SDK_VERSION if variant == "browser" else "0.1.0"
+    stem = f"{product}-{version}-{platform}"
     output.mkdir(parents=True, exist_ok=True)
     files = []
     for path in sorted(sdk.rglob("*")):
@@ -95,7 +98,7 @@ def pack(sdk, output, variant, platform, source_sha, build_directory):
         environment["QTWEBENGINE_CHROMIUM_FLAGS"] = "--disable-gpu"
         environment["PATH"] = str(relocated / "bin") + os.pathsep + environment.get("PATH", "")
         subprocess.run([str(executable)], env=environment, check=True, timeout=90)
-    metadata = {"schema": 1, "product": product, "version": "0.1.0", "platform": platform,
+    metadata = {"schema": 1, "product": product, "version": version, "platform": platform,
         "qt_version": "6.10.3", "source_repository": "Dockpipe-Industries/Spatial-Web",
         "source_sha": source_sha, "source_state": "committed-snapshot", "runtime_bundled": False, "compiler": compiler_identity(build_directory), "abi": {"cxx_standard": 17},
         "msvc_runtime": "dynamic-release-/MD" if platform == "windows-amd64" else None,

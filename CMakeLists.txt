@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.21)
-project(SpatialWebBrowser VERSION 0.1.0 LANGUAGES CXX)
+project(SpatialWebBrowser VERSION 0.2.0 LANGUAGES CXX)
+
+set(browser_abi_version 0.2)
+set(composition_version 0.1.0)
+set(projection_version 0.1.0)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
@@ -46,8 +50,11 @@ foreach(header IN LISTS browser_headers)
 endforeach()
 add_library(SpatialWebBrowser SHARED ${browser_sources} ${public_headers})
 add_library(SpatialWeb::Browser ALIAS SpatialWebBrowser)
-set_target_properties(SpatialWebBrowser PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION 0
+set_target_properties(SpatialWebBrowser PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION ${browser_abi_version}
     EXPORT_NAME Browser CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)
+if(WIN32)
+    set_target_properties(SpatialWebBrowser PROPERTIES OUTPUT_NAME "SpatialWebBrowser-${browser_abi_version}")
+endif()
 generate_export_header(SpatialWebBrowser BASE_NAME SPATIAL_WEB_BROWSER
     EXPORT_FILE_NAME "${CMAKE_CURRENT_BINARY_DIR}/include/SpatialWeb/Browser/SpatialWebBrowserExport.h")
 target_include_directories(SpatialWebBrowser PUBLIC
@@ -90,13 +97,16 @@ if(BUILD_TESTING)
     else()
         find_package(Qt6 REQUIRED COMPONENTS Test)
     endif()
-    foreach(test IN ITEMS Browser BrowserExtensionCrx BrowserExtensionPackage BrowserExtensionStore BrowserHostServices)
+    foreach(test IN ITEMS Browser BrowserExtensionCrx BrowserExtensionPackage BrowserExtensionStore BrowserHostServices
+            BrowserSession BrowserTrust)
         add_executable(${test}Test tests/${test}Test.cpp)
         target_link_libraries(${test}Test PRIVATE SpatialWeb::Browser Qt6::Test)
         add_test(NAME ${test} COMMAND ${test}Test)
         set_tests_properties(${test} PROPERTIES TIMEOUT 90 ENVIRONMENT
             "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu")
     endforeach()
+    target_compile_definitions(BrowserTrustTest PRIVATE
+        BROWSER_TRUST_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/trust/test-ca.pem")
 endif()
 
 option(SPATIAL_WEB_BUILD_COMPOSITION "Build spatial content discovery and models" ON)
@@ -131,7 +141,7 @@ if(SPATIAL_WEB_BUILD_COMPOSITION)
         "${CMAKE_CURRENT_BINARY_DIR}/SpatialWebCompositionConfig.cmake"
         INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/SpatialWebComposition)
     write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/SpatialWebCompositionConfigVersion.cmake"
-        VERSION ${PROJECT_VERSION} COMPATIBILITY ExactVersion)
+        VERSION ${composition_version} COMPATIBILITY ExactVersion)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/SpatialWebCompositionConfig.cmake"
         "${CMAKE_CURRENT_BINARY_DIR}/SpatialWebCompositionConfigVersion.cmake"
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/SpatialWebComposition)
@@ -177,7 +187,7 @@ if(SPATIAL_WEB_BUILD_PROJECTION)
         "${CMAKE_CURRENT_BINARY_DIR}/SpatialWebProjectionConfig.cmake"
         INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/SpatialWebProjection)
     write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/SpatialWebProjectionConfigVersion.cmake"
-        VERSION ${PROJECT_VERSION} COMPATIBILITY ExactVersion)
+        VERSION ${projection_version} COMPATIBILITY ExactVersion)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/SpatialWebProjectionConfig.cmake"
         "${CMAKE_CURRENT_BINARY_DIR}/SpatialWebProjectionConfigVersion.cmake"
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/SpatialWebProjection)

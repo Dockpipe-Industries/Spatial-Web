@@ -3,9 +3,11 @@ import json
 from pathlib import Path
 import re
 
+from sdk_version import BROWSER_SDK_VERSION
+
 PLATFORM = "linux-amd64-flatpak-kde-6.10"
 PRODUCT = "SpatialWebFlatpakBrowserSDK"
-STEM = PRODUCT + "-0.1.0-" + PLATFORM
+STEM = f"{PRODUCT}-{BROWSER_SDK_VERSION}-{PLATFORM}"
 LOCK = Path(__file__).resolve().parent / "flatpak-stack.lock.json"
 COMPONENTS = {
     "Qt6Core": "6.10.3", "Qt6Gui": "6.10.3", "Qt6Widgets": "6.10.3",

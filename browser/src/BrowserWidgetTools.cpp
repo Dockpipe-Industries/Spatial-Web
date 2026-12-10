@@ -47,6 +47,11 @@ QMenu *BrowserWidget::createMenu()
     )CSS");
     menu->addAction(tr("Find in page"), this, &BrowserWidget::showFind);
     menu->addAction(tr("Print…"), this, &BrowserWidget::printPage);
+    auto *developerTools = menu->addAction(tr("Developer tools"), this, &BrowserWidget::showDeveloperTools);
+    developerTools->setObjectName("browserDevToolsAction");
+    developerTools->setShortcuts({QKeySequence(Qt::Key_F12), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I)});
+    developerTools->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    addAction(developerTools);
     menu->addSeparator();
     auto *zoomRow = new QWidget;
     auto *zoomLayout = new QHBoxLayout(zoomRow);
@@ -111,7 +116,8 @@ QMenu *BrowserWidget::createMenu()
         if (manageRequested)
             showExtensions();
     });
-    menu->addAction(tr("Extensions…"), this, &BrowserWidget::showExtensions);
+    auto *extensions = menu->addAction(tr("Extensions…"), this, &BrowserWidget::showExtensions);
+    extensions->setObjectName("browserExtensionsAction");
     menu->addAction(tr("Downloads…"), this, [this]() {
         if (m_downloads) {
             m_downloads->setHost(this);
@@ -127,6 +133,44 @@ QMenu *BrowserWidget::createMenu()
     });
     menu->addAction(tr("Browser settings…"), this, &BrowserWidget::showSettings);
     return menu;
+}
+
+void BrowserWidget::showDeveloperTools()
+{
+    if (!m_view)
+        return;
+    if (auto *existing = m_view->findChild<QDialog *>("browserDevTools", Qt::FindDirectChildrenOnly)) {
+        existing->show();
+        existing->raise();
+        existing->activateWindow();
+        return;
+    }
+    // One inspector per tab, owned by that tab rather than a default profile or
+    // the application. Tab/profile teardown also destroys its inspector page.
+    auto *dialog = new QDialog(m_view, Qt::Window);
+    dialog->setObjectName("browserDevTools");
+    dialog->setWindowTitle(tr("Developer tools"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->resize(1000, 700);
+    auto *layout = new QVBoxLayout(dialog);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *tools = new QWebEngineView(dialog);
+    tools->setObjectName("browserDevToolsView");
+    auto *page = new QWebEnginePage(m_view->page()->profile(), tools);
+    if (m_sessionOptions.configurePage)
+        m_sessionOptions.configurePage(page);
+    tools->setPage(page);
+    layout->addWidget(tools);
+    QPointer<QWebEnginePage> inspected(m_view->page());
+    connect(dialog, &QDialog::finished, dialog, [inspected](int) {
+        if (inspected)
+            inspected->setDevToolsPage(nullptr);
+    });
+    connect(inspected, &QObject::destroyed, dialog, [dialog]() { delete dialog; });
+    inspected->setDevToolsPage(page);
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
 }
 
 void BrowserWidget::showFind()
@@ -202,6 +246,10 @@ void BrowserWidget::showHistory()
 
 void BrowserWidget::showExtensions()
 {
+    if (!m_sessionOptions.allowExtensionInstallation) {
+        showStatus(tr("Extension installation is unavailable in this browser context because its native download network route is not authorized."));
+        return;
+    }
     if (!m_profile)
         return;
     auto *dialog = new BrowserExtensionsDialog(m_profile, this);
@@ -253,6 +301,10 @@ void BrowserWidget::showSiteInfo()
 
 void BrowserWidget::clearBrowsingData()
 {
+    if (!m_sessionOptions.persistentStoragePath.isEmpty()) {
+        showStatus(tr("Close this context and use the host's private context storage controls to clear its persistent data."));
+        return;
+    }
     if (m_printing) {
         showStatus(tr("Wait for printing to finish before clearing browsing data."));
         return;

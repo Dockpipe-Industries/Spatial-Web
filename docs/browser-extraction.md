@@ -1,7 +1,7 @@
 # Ordinary browser library extraction checkpoint
 
 Spatial-Web owns the ordinary browser implementation in `browser/`. The reusable
-SDK is `SpatialWebBrowser` 0.1.0 with CMake target `SpatialWeb::Browser`. Dockpipe
+SDK is `SpatialWebBrowser` 0.2.0 with CMake target `SpatialWeb::Browser`. Dockpipe
 must continue shipping ordinary browsing as a built-in desktop feature; consuming
 this SDK must not require spatial rendering, Cockpit or any game package.
 
@@ -40,16 +40,19 @@ must outlive their configuration. Dockpipe's consumer adapter maps the existing
 `LauncherSettings` browser object and `CanvasIcons` to these neutral hooks. It must
 preserve unrelated launcher settings and current browser preference values.
 
-The existing public BrowserWidget API and signals remain for the consumer gate.
+Browser SDK 0.2.0 adds session and trust APIs and changes `BrowserWidget`'s binary
+layout. Rebuild native and Flatpak consumers against their respective exact SDK.
 `BrowserLinkRouter::openInDockPipe` and the serialized destination value `dockpipe`
 are legacy compatibility identifiers for the embedding browser destination; they
 provide no Dockpipe runtime or privileged operation. Rename them only through an
 explicit compatibility migration after consumers switch.
 
-Tab moves retain the original shared session lease. Session profiles retain isolated
-temporary browsing storage and no persistent cookies. Explicitly authorized extension
-code/settings retain their existing durable store and approval behavior. No profile,
-page, tab or teardown policy is rewritten by this checkpoint.
+The default profile uses isolated temporary storage and session-only cookies. A trusted
+host can supply `BrowserSessionOptions` with an exclusively owned persistent directory
+and a context identifier to save and restore tabs. Profile-scoped CA certificates add
+trust alongside platform roots. A page configuration callback runs before the first
+navigation. Native hosts can disable extension installation when the renderer is the
+only authorized network route.
 
 The installed CMake package pins the exact Qt version used to build the SDK.
 Distribute matching Qt/WebEngine/Chromium runtime components and attribution through
