@@ -1,6 +1,6 @@
 # Browser, content and projection SDKs
 
-SpatialWebBrowser 0.1.0 exports `SpatialWeb::Browser`, an ordinary browser library
+SpatialWebBrowser 0.2.0 exports `SpatialWeb::Browser`, an ordinary browser library
 with Qt 6.10.3 as its only external SDK. Set `SPATIAL_WEB_BUILD_COMPOSITION=OFF`
 (and leave Projection disabled) to build and install it and the ordinary browser
 shell without ForgePipe or SpatialPipe. BrowserWidget retains isolated profiles,
@@ -9,12 +9,12 @@ URL policy, permissions, extensions, tabs, downloads and session teardown.
 SpatialWebComposition 0.1.0 exports `SpatialWeb::Composition`, a separate static
 library containing bounded documents/graphs, illustrative animal models, anonymous
 site policy/fetch/crawl/cache/explorer and browser media control. It consumes the
-installed Browser and exact SpatialPipe 0.1.0 SDKs and transitive ForgePipe contract.
+exact Browser 0.2.0 and SpatialPipe 0.1.0 SDKs and transitive ForgePipe contract.
 
 SpatialWebProjection 0.1.0 exports `SpatialWeb::Projection`, an optional static
 library containing the inherited web world planner/compiler/architecture, civic
 cinema/city spaces, connected passages, SpatialWebBrowser UI/search and optional
-local model enhancement. It consumes Composition and exact SpatialPipeScene 0.1.0
+local model enhancement. It consumes exact Composition 0.1.0 and SpatialPipeScene 0.1.0
 Geometry/Scene targets. SpatialWebView adds web status/fade over SpatialWorldView;
 renderer, navigation, terrain and geometry stay owned by the installed Scene SDK.
 The Projection SDK owns SpatialWebDocument::room(), so callers link Projection when
