@@ -98,7 +98,7 @@ if(BUILD_TESTING)
         find_package(Qt6 REQUIRED COMPONENTS Test)
     endif()
     foreach(test IN ITEMS Browser BrowserExtensionCrx BrowserExtensionPackage BrowserExtensionStore BrowserHostServices
-            BrowserSession BrowserTrust)
+            BrowserSession BrowserSessionNavigation BrowserTrust)
         add_executable(${test}Test tests/${test}Test.cpp)
         target_link_libraries(${test}Test PRIVATE SpatialWeb::Browser Qt6::Test)
         add_test(NAME ${test} COMMAND ${test}Test)

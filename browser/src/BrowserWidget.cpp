@@ -48,7 +48,154 @@
 #include <QWebEngineSettings>
 #include <QWebEngineView>
 
+#include <algorithm>
+#include <array>
+
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 namespace {
+constexpr int maxPersistentStorageLeases = 128;
+
+#ifdef Q_OS_WIN
+using StorageLeaseHandle = HANDLE;
+const StorageLeaseHandle invalidStorageLease = INVALID_HANDLE_VALUE;
+
+void closeStorageLease(StorageLeaseHandle handle)
+{
+    CloseHandle(handle);
+}
+
+StorageLeaseHandle openStorageLease(const QString &path)
+{
+    QString nativePath = QDir::toNativeSeparators(path);
+    if (nativePath.startsWith(QStringLiteral("\\\\")))
+        nativePath.replace(0, 2, QStringLiteral("\\\\?\\UNC\\"));
+    else
+        nativePath.prepend(QStringLiteral("\\\\?\\"));
+
+    const auto handle = CreateFileW(reinterpret_cast<LPCWSTR>(nativePath.utf16()),
+        GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == invalidStorageLease)
+        return invalidStorageLease;
+
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (GetFileInformationByHandle(handle, &info)
+        && !(info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))
+        return handle;
+
+    closeStorageLease(handle);
+    return invalidStorageLease;
+}
+#else
+using StorageLeaseHandle = int;
+constexpr StorageLeaseHandle invalidStorageLease = -1;
+
+void closeStorageLease(StorageLeaseHandle handle)
+{
+    ::close(handle);
+}
+
+StorageLeaseHandle openStorageLease(const QString &path)
+{
+    const auto nativePath = QFile::encodeName(path);
+    const auto handle = ::open(nativePath.constData(),
+        O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, S_IRUSR | S_IWUSR);
+    if (handle == invalidStorageLease)
+        return invalidStorageLease;
+
+    struct stat info{};
+    if (::fstat(handle, &info) == 0 && S_ISREG(info.st_mode) && ::flock(handle, LOCK_EX | LOCK_NB) == 0)
+        return handle;
+
+    closeStorageLease(handle);
+    return invalidStorageLease;
+}
+#endif
+
+bool prepareStorageLeaseDirectory(const QDir &storage)
+{
+    if (storage.mkdir("session.lock"))
+        return true;
+
+    const QFileInfo existing(storage.filePath("session.lock"));
+    if (existing.isSymLink() || existing.isJunction())
+        return false;
+    if (existing.isDir())
+        return true;
+    if (!existing.isFile())
+        return false;
+
+    // Preview builds used a QLockFile here. A directory prevents those builds
+    // from opening this context, and mkdir fails if a preview races the upgrade.
+    QLockFile previewLock(existing.filePath());
+    if (!previewLock.tryLock(0))
+        return false;
+
+    previewLock.unlock();
+    return storage.mkdir("session.lock");
+}
+
+class PersistentStorageLease final
+{
+public:
+    PersistentStorageLease() = default;
+    PersistentStorageLease(const PersistentStorageLease &) = delete;
+    PersistentStorageLease &operator=(const PersistentStorageLease &) = delete;
+
+    ~PersistentStorageLease()
+    {
+        if (m_handle) {
+            closeStorageLease(*m_handle);
+            *m_handle = invalidStorageLease;
+        }
+    }
+
+    bool tryAcquire(const QString &storagePath)
+    {
+        // Widgets are created on the GUI thread. Keep only native handles in
+        // this table so their locks survive QApplication and static teardown.
+        static auto handles = [] {
+            std::array<StorageLeaseHandle, maxPersistentStorageLeases> result;
+            result.fill(invalidStorageLease);
+            return result;
+        }();
+
+        const auto available = std::find(handles.begin(), handles.end(), invalidStorageLease);
+        if (available == handles.end())
+            return false;
+
+        const QDir storage(storagePath);
+        if (!prepareStorageLeaseDirectory(storage))
+            return false;
+
+        const auto handle = openStorageLease(storage.filePath("session.lock/process"));
+        if (handle == invalidStorageLease)
+            return false;
+
+        *available = handle;
+        m_handle = &*available;
+        return true;
+    }
+
+    void retainUntilProcessExit()
+    {
+        // Chromium I/O may outlive the profile. Keep the file in place and let
+        // the OS close the handle so the next process can acquire it directly.
+        m_handle = nullptr;
+    }
+
+private:
+    StorageLeaseHandle *m_handle = nullptr;
+};
+
 // Chromium can finish preference writes on its I/O thread after the profile
 // destructor returns. Keep ownership through a bounded settling period instead
 // of racing those writes with a single temporary-directory removal.
@@ -92,7 +239,7 @@ QPushButton *iconButton(BrowserHostServices::Icon icon, const QString &label, co
 struct BrowserSession
 {
     std::unique_ptr<QTemporaryDir> directory;
-    std::unique_ptr<QLockFile> storageLock;
+    QString persistentStoragePath;
     QWebEngineProfile *profile = nullptr;
     BrowserDownloads *downloads = nullptr;
     QList<QPointer<BrowserWidget>> browsers;
@@ -425,6 +572,7 @@ void BrowserWidget::createSession()
         return;
     }
     m_session = std::make_shared<BrowserSession>();
+    PersistentStorageLease storageLease;
     QString storagePath;
     if (m_sessionOptions.persistentStoragePath.isEmpty()) {
         m_session->directory = std::make_unique<QTemporaryDir>();
@@ -432,13 +580,12 @@ void BrowserWidget::createSession()
             storagePath = m_session->directory->path();
     } else {
         const QFileInfo directory(m_sessionOptions.persistentStoragePath);
-        if (directory.isAbsolute() && !directory.isSymLink()
+        if (directory.isAbsolute() && !directory.isSymLink() && !directory.isJunction()
             && QDir().mkpath(directory.absoluteFilePath())
             && QFile::setPermissions(directory.absoluteFilePath(),
                 QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner)) {
-            storagePath = directory.absoluteFilePath();
-            m_session->storageLock = std::make_unique<QLockFile>(storagePath + "/session.lock");
-            if (!m_session->storageLock->tryLock(0))
+            storagePath = QFileInfo(directory.absoluteFilePath()).canonicalFilePath();
+            if (!storagePath.isEmpty() && !storageLease.tryAcquire(storagePath))
                 storagePath.clear();
         }
     }
@@ -495,8 +642,14 @@ void BrowserWidget::createSession()
     if (!m_profile) {
         m_sessionError = tr("Could not create the browser profile.");
         showStatus(m_sessionError);
+        m_session.reset();
         return;
     }
+
+    storageLease.retainUntilProcessExit();
+    if (!m_sessionOptions.persistentStoragePath.isEmpty())
+        m_session->persistentStoragePath = storagePath;
+
     new BrowserExtensionStore(m_profile);
     m_session->profile = m_profile;
     m_downloads = new BrowserDownloads(m_profile, this);
@@ -529,14 +682,19 @@ bool BrowserWidget::saveSession(QString *error) const
             *error = message;
         return false;
     };
-    if (!m_profile || !m_session || !m_session->storageLock)
+    if (!m_profile || !m_session || m_session->persistentStoragePath.isEmpty())
         return fail(tr("Browser session storage is unavailable."));
     QJsonArray tabs;
     for (int index = 0; index < m_pages->count(); ++index) {
         const auto *view = m_pages->widget(index)->findChild<QWebEngineView *>();
-        const QString url = view ? view->url().toString(QUrl::FullyEncoded) : QString();
-        if (url.size() > 8192)
-            return fail(tr("Browser session URL exceeds the storage limit."));
+        QUrl target;
+        if (view) {
+            target = view->property("browserPendingNavigation").toUrl();
+            if (!target.isValid())
+                target = view->url();
+        }
+        // Restore only website tabs. Extension popups depend on live extension authorization.
+        const QString url = BrowserRuntime::allowsUrl(target) ? target.toString(QUrl::FullyEncoded) : QString();
         tabs.append(url);
     }
     QJsonArray history;
@@ -550,7 +708,7 @@ bool BrowserWidget::saveSession(QString *error) const
     const QByteArray contents = QJsonDocument(state).toJson(QJsonDocument::Compact);
     if (contents.size() > 8 * 1024 * 1024)
         return fail(tr("Browser session exceeds the storage limit."));
-    QSaveFile file(m_sessionOptions.persistentStoragePath + "/session.json");
+    QSaveFile file(m_session->persistentStoragePath + "/session.json");
     if (!file.open(QIODevice::WriteOnly))
         return fail(tr("Could not open browser session storage."));
     file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
@@ -561,9 +719,9 @@ bool BrowserWidget::saveSession(QString *error) const
 
 void BrowserWidget::restoreSession()
 {
-    if (m_sessionOptions.persistentStoragePath.isEmpty() || !m_sessionOptions.restoreSession)
+    if (m_session->persistentStoragePath.isEmpty() || !m_sessionOptions.restoreSession)
         return;
-    QFile file(m_sessionOptions.persistentStoragePath + "/session.json");
+    QFile file(m_session->persistentStoragePath + "/session.json");
     if (!file.exists())
         return;
     const auto fail = [this]() {
@@ -603,8 +761,10 @@ void BrowserWidget::restoreSession()
         m_history.append({visit.value("title").toString(), QUrl(visit.value("url").toString()),
             QDateTime::fromString(visit.value("time").toString(), Qt::ISODateWithMs)});
     }
-    for (const auto &tab : tabs)
-        addTab(QUrl(tab.toString()));
+    for (const auto &tab : tabs) {
+        const QUrl url(tab.toString());
+        addTab(BrowserRuntime::allowsUrl(url) ? url : QUrl());
+    }
     if (state.value("active").toInt() >= 0 && state.value("active").toInt() < m_tabs->count())
         m_tabs->setCurrentIndex(state.value("active").toInt());
 }
@@ -732,7 +892,9 @@ void BrowserWidget::attachTab(QWidget *container, QWebEngineView *view)
             showStatus(success ? QString() : tr("The page did not finish loading. Reload or try another address."));
         }
     });
-    connect(view, &QWebEngineView::urlChanged, this, [this, view](const QUrl &) {
+    connect(view, &QWebEngineView::urlChanged, this, [this, view](const QUrl &url) {
+        if (!url.isEmpty())
+            view->setProperty("browserPendingNavigation", QVariant());
         if (m_view == view)
             updateNavigation();
     });
@@ -1058,5 +1220,6 @@ void BrowserWidget::navigate(const QUrl &url)
     }
     m_view->setProperty("browserAddressDraft", QVariant());
     m_address->setModified(false);
+    m_view->setProperty("browserPendingNavigation", url);
     m_view->load(url);
 }

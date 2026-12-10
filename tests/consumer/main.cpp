@@ -12,6 +12,7 @@
 
 #include <QApplication>
 #include <QPointer>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QWebEngineProfile>
 #include <QWebEngineView>
@@ -36,6 +37,16 @@ int main(int argc, char **argv)
     if (!BrowserRuntime::allowsUrl(QUrl("https://example.invalid"))
         || BrowserRuntime::allowsUrl(QUrl("file:///private")))
         return 3;
+
+    const auto arguments = application.arguments();
+    if (arguments.size() == 3 && arguments.at(1) == QStringLiteral("--isolated-profile")) {
+        BrowserSessionOptions isolatedOptions;
+        isolatedOptions.contextId = QStringLiteral("installed-consumer");
+        isolatedOptions.persistentStoragePath = arguments.at(2);
+        isolatedOptions.allowExtensionInstallation = false;
+        BrowserWidget isolated(isolatedOptions);
+        return isolated.activeView() && isolated.sessionError().isEmpty() && isolated.saveSession() ? 0 : 11;
+    }
 #ifdef SPATIAL_WEB_TEST_COMPOSITION
     SpatialWebDocument document;
     document.url = QUrl("https://example.org");
@@ -72,12 +83,12 @@ int main(int argc, char **argv)
     if (!profile.isNull())
         return 7;
 
-    BrowserSessionOptions isolatedOptions;
-    isolatedOptions.contextId = QStringLiteral("installed-consumer");
-    isolatedOptions.persistentStoragePath = storage.filePath(QStringLiteral("isolated"));
-    isolatedOptions.allowExtensionInstallation = false;
-    BrowserWidget isolated(isolatedOptions);
-    if (!isolated.activeView() || !isolated.sessionError().isEmpty() || !isolated.saveSession())
+    QProcess isolated;
+    isolated.setProcessChannelMode(QProcess::ForwardedChannels);
+    isolated.start(application.applicationFilePath(),
+        {QStringLiteral("--isolated-profile"), storage.filePath(QStringLiteral("isolated"))});
+    if (!isolated.waitForStarted(5000) || !isolated.waitForFinished(20000)
+        || isolated.exitStatus() != QProcess::NormalExit || isolated.exitCode() != 0)
         return 11;
 
     return 0;

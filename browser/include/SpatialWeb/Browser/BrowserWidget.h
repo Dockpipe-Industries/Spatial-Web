@@ -50,9 +50,14 @@ class SPATIAL_WEB_BROWSER_EXPORT BrowserWidget final : public QWidget {
     Q_OBJECT
 public:
     explicit BrowserWidget(QWidget *parent = nullptr);
+    /// Constructs a browser with the supplied session options and Qt parent.
+    /// If profile creation fails, activeView() is null and sessionError() describes the failure.
     explicit BrowserWidget(const BrowserSessionOptions &options, QWidget *parent = nullptr);
     ~BrowserWidget() override;
+    /// Saves HTTP and HTTPS tabs and browsing history to session storage.
+    /// Temporary sessions succeed without writing. On failure, error receives the reason if supplied.
     bool saveSession(QString *error = nullptr) const;
+    /// Returns the most recent session setup, restore, or periodic save error, if any.
     QString sessionError() const { return m_sessionError; }
     void navigate(const QUrl &url);
     QWebEngineView *activeView() const { return m_view; }

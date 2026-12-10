@@ -47,12 +47,18 @@ are legacy compatibility identifiers for the embedding browser destination; they
 provide no Dockpipe runtime or privileged operation. Rename them only through an
 explicit compatibility migration after consumers switch.
 
-The default profile uses isolated temporary storage and session-only cookies. A trusted
-host can supply `BrowserSessionOptions` with an exclusively owned persistent directory
-and a context identifier to save and restore tabs. Profile-scoped CA certificates add
-trust alongside platform roots. A page configuration callback runs before the first
-navigation. Native hosts can disable extension installation when the renderer is the
-only authorized network route.
+The default profile uses isolated temporary storage and session-only cookies. A
+trusted host can supply `BrowserSessionOptions` with a private persistent directory
+and a context identifier to save and restore HTTP and HTTPS tabs. A successfully
+opened directory remains reserved until the browser process exits. Hosts can open
+up to 128 persistent directories per process and can reopen a directory from a
+fresh process after its prior owner exits. Extension popups are transient because
+their navigation authority belongs to the live extension.
+`saveSession()` writes browser tab and history metadata. Chromium manages its own
+profile data. Profile-scoped CA certificates add trust alongside platform roots.
+A page configuration callback runs before the first navigation. Native hosts can
+disable extension installation when the renderer is the only authorized network
+route.
 
 The installed CMake package pins the exact Qt version used to build the SDK.
 Distribute matching Qt/WebEngine/Chromium runtime components and attribution through
