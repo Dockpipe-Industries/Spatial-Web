@@ -13,8 +13,16 @@
 #include <QEvent>
 #include <QDynamicPropertyChangeEvent>
 #include <QFrame>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLockFile>
+#include <QSaveFile>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
@@ -40,7 +48,154 @@
 #include <QWebEngineSettings>
 #include <QWebEngineView>
 
+#include <algorithm>
+#include <array>
+
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 namespace {
+constexpr int maxPersistentStorageLeases = 128;
+
+#ifdef Q_OS_WIN
+using StorageLeaseHandle = HANDLE;
+const StorageLeaseHandle invalidStorageLease = INVALID_HANDLE_VALUE;
+
+void closeStorageLease(StorageLeaseHandle handle)
+{
+    CloseHandle(handle);
+}
+
+StorageLeaseHandle openStorageLease(const QString &path)
+{
+    QString nativePath = QDir::toNativeSeparators(path);
+    if (nativePath.startsWith(QStringLiteral("\\\\")))
+        nativePath.replace(0, 2, QStringLiteral("\\\\?\\UNC\\"));
+    else
+        nativePath.prepend(QStringLiteral("\\\\?\\"));
+
+    const auto handle = CreateFileW(reinterpret_cast<LPCWSTR>(nativePath.utf16()),
+        GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == invalidStorageLease)
+        return invalidStorageLease;
+
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (GetFileInformationByHandle(handle, &info)
+        && !(info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))
+        return handle;
+
+    closeStorageLease(handle);
+    return invalidStorageLease;
+}
+#else
+using StorageLeaseHandle = int;
+constexpr StorageLeaseHandle invalidStorageLease = -1;
+
+void closeStorageLease(StorageLeaseHandle handle)
+{
+    ::close(handle);
+}
+
+StorageLeaseHandle openStorageLease(const QString &path)
+{
+    const auto nativePath = QFile::encodeName(path);
+    const auto handle = ::open(nativePath.constData(),
+        O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, S_IRUSR | S_IWUSR);
+    if (handle == invalidStorageLease)
+        return invalidStorageLease;
+
+    struct stat info{};
+    if (::fstat(handle, &info) == 0 && S_ISREG(info.st_mode) && ::flock(handle, LOCK_EX | LOCK_NB) == 0)
+        return handle;
+
+    closeStorageLease(handle);
+    return invalidStorageLease;
+}
+#endif
+
+bool prepareStorageLeaseDirectory(const QDir &storage)
+{
+    if (storage.mkdir("session.lock"))
+        return true;
+
+    const QFileInfo existing(storage.filePath("session.lock"));
+    if (existing.isSymLink() || existing.isJunction())
+        return false;
+    if (existing.isDir())
+        return true;
+    if (!existing.isFile())
+        return false;
+
+    // Preview builds used a QLockFile here. A directory prevents those builds
+    // from opening this context, and mkdir fails if a preview races the upgrade.
+    QLockFile previewLock(existing.filePath());
+    if (!previewLock.tryLock(0))
+        return false;
+
+    previewLock.unlock();
+    return storage.mkdir("session.lock");
+}
+
+class PersistentStorageLease final
+{
+public:
+    PersistentStorageLease() = default;
+    PersistentStorageLease(const PersistentStorageLease &) = delete;
+    PersistentStorageLease &operator=(const PersistentStorageLease &) = delete;
+
+    ~PersistentStorageLease()
+    {
+        if (m_handle) {
+            closeStorageLease(*m_handle);
+            *m_handle = invalidStorageLease;
+        }
+    }
+
+    bool tryAcquire(const QString &storagePath)
+    {
+        // Widgets are created on the GUI thread. Keep only native handles in
+        // this table so their locks survive QApplication and static teardown.
+        static auto handles = [] {
+            std::array<StorageLeaseHandle, maxPersistentStorageLeases> result;
+            result.fill(invalidStorageLease);
+            return result;
+        }();
+
+        const auto available = std::find(handles.begin(), handles.end(), invalidStorageLease);
+        if (available == handles.end())
+            return false;
+
+        const QDir storage(storagePath);
+        if (!prepareStorageLeaseDirectory(storage))
+            return false;
+
+        const auto handle = openStorageLease(storage.filePath("session.lock/process"));
+        if (handle == invalidStorageLease)
+            return false;
+
+        *available = handle;
+        m_handle = &*available;
+        return true;
+    }
+
+    void retainUntilProcessExit()
+    {
+        // Chromium I/O may outlive the profile. Keep the file in place and let
+        // the OS close the handle so the next process can acquire it directly.
+        m_handle = nullptr;
+    }
+
+private:
+    StorageLeaseHandle *m_handle = nullptr;
+};
+
 // Chromium can finish preference writes on its I/O thread after the profile
 // destructor returns. Keep ownership through a bounded settling period instead
 // of racing those writes with a single temporary-directory removal.
@@ -84,6 +239,7 @@ QPushButton *iconButton(BrowserHostServices::Icon icon, const QString &label, co
 struct BrowserSession
 {
     std::unique_ptr<QTemporaryDir> directory;
+    QString persistentStoragePath;
     QWebEngineProfile *profile = nullptr;
     BrowserDownloads *downloads = nullptr;
     QList<QPointer<BrowserWidget>> browsers;
@@ -97,7 +253,12 @@ struct BrowserSession
     }
 };
 
-BrowserWidget::BrowserWidget(QWidget *parent) : QWidget(parent)
+BrowserWidget::BrowserWidget(QWidget *parent) : BrowserWidget(BrowserSessionOptions(), parent)
+{
+}
+
+BrowserWidget::BrowserWidget(const BrowserSessionOptions &options, QWidget *parent)
+    : QWidget(parent), m_sessionOptions(options)
 {
     setObjectName("browserWidget");
     buildChrome();
@@ -105,10 +266,23 @@ BrowserWidget::BrowserWidget(QWidget *parent) : QWidget(parent)
     applyPreferences();
     connect(BrowserPreferences::instance(), &BrowserPreferences::changed, this, &BrowserWidget::applyPreferences);
     createSession();
+    if (!m_sessionOptions.persistentStoragePath.isEmpty()) {
+        auto *saveTimer = new QTimer(this);
+        saveTimer->setInterval(1000);
+        connect(saveTimer, &QTimer::timeout, this, [this]() {
+            QString error;
+            if (!saveSession(&error)) {
+                m_sessionError = error;
+                showStatus(error);
+            }
+        });
+        saveTimer->start();
+    }
 }
 
 BrowserWidget::~BrowserWidget()
 {
+    saveSession();
     destroySession();
 }
 
@@ -270,6 +444,10 @@ void BrowserWidget::buildChrome()
         selectTab(m_tabs->currentIndex());
     });
     connect(newTab, &QPushButton::clicked, this, [this]() { addTab(); });
+    connect(m_address, &QLineEdit::textEdited, this, [this](const QString &text) {
+        if (m_view)
+            m_view->setProperty("browserAddressDraft", text);
+    });
     connect(m_address, &QLineEdit::returnPressed, this, &BrowserWidget::submitAddress);
     connect(go, &QPushButton::clicked, this, &BrowserWidget::submitAddress);
     connect(m_back, &QPushButton::clicked, this, [this]() {
@@ -365,37 +543,113 @@ void BrowserWidget::updateToolbarLayout()
 
 void BrowserWidget::createSession()
 {
+    qint64 certificateBytes = 0;
+    bool validCertificates = m_sessionOptions.additionalTrustedCertificates.size() <= 1024;
+    for (const auto &certificate : m_sessionOptions.additionalTrustedCertificates) {
+        if (!validCertificates)
+            break;
+        const QByteArray encoded = certificate.toDer();
+        certificateBytes += encoded.size();
+        if (certificate.isNull() || encoded.size() > 64 * 1024 || certificateBytes > 8 * 1024 * 1024) {
+            validCertificates = false;
+            break;
+        }
+    }
+#if QT_VERSION < QT_VERSION_CHECK(6, 10, 0)
+    validCertificates = validCertificates && m_sessionOptions.additionalTrustedCertificates.isEmpty();
+#endif
+    if (!validCertificates) {
+        m_sessionError = tr("Additional browser trust certificates are invalid, exceed their limits, or require Qt 6.10.");
+        showStatus(m_sessionError);
+        return;
+    }
     const QString error = BrowserRuntime::rendererError();
     if (!error.isEmpty()) {
+        m_sessionError = error;
         showStatus(error);
         m_address->setEnabled(false);
         updateNavigation();
         return;
     }
     m_session = std::make_shared<BrowserSession>();
-    m_session->directory = std::make_unique<QTemporaryDir>();
-    if (!m_session->directory->isValid()) {
-        showStatus(tr("Could not create browser session storage."));
+    PersistentStorageLease storageLease;
+    QString storagePath;
+    if (m_sessionOptions.persistentStoragePath.isEmpty()) {
+        m_session->directory = std::make_unique<QTemporaryDir>();
+        if (m_session->directory->isValid())
+            storagePath = m_session->directory->path();
+    } else {
+        const QFileInfo directory(m_sessionOptions.persistentStoragePath);
+        if (directory.isAbsolute() && !directory.isSymLink() && !directory.isJunction()
+            && QDir().mkpath(directory.absoluteFilePath())
+            && QFile::setPermissions(directory.absoluteFilePath(),
+                QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner)) {
+            storagePath = QFileInfo(directory.absoluteFilePath()).canonicalFilePath();
+            if (!storagePath.isEmpty() && !storageLease.tryAcquire(storagePath))
+                storagePath.clear();
+        }
+    }
+    if (storagePath.isEmpty()) {
+        m_sessionError = tr("Could not acquire private browser session storage.");
+        showStatus(m_sessionError);
+        m_session.reset();
         return;
     }
+    if (!m_sessionOptions.persistentStoragePath.isEmpty()) {
+        bool validContext = !m_sessionOptions.contextId.isEmpty() && m_sessionOptions.contextId.size() <= 256;
+        QFile identity(storagePath + "/context.json");
+        if (validContext && identity.exists()) {
+            validContext = identity.open(QIODevice::ReadOnly) && identity.size() <= 4096;
+            if (validContext) {
+                const auto document = QJsonDocument::fromJson(identity.read(4097));
+                validContext = document.isObject()
+                    && document.object().value("context").toString() == m_sessionOptions.contextId;
+            }
+        } else if (validContext) {
+            QSaveFile output(identity.fileName());
+            const QByteArray contents = QJsonDocument(QJsonObject{{"context", m_sessionOptions.contextId}})
+                .toJson(QJsonDocument::Compact);
+            validContext = output.open(QIODevice::WriteOnly);
+            if (validContext) {
+                output.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+                validContext = output.write(contents) == contents.size() && output.commit();
+            }
+        }
+        if (!validContext) {
+            m_sessionError = tr("Browser storage belongs to a different or invalid context.");
+            showStatus(m_sessionError);
+            m_session.reset();
+            return;
+        }
+    }
+    const auto cookiesPolicy = m_sessionOptions.persistentStoragePath.isEmpty()
+        ? QWebEngineProfile::NoPersistentCookies : QWebEngineProfile::ForcePersistentCookies;
     // Extensions need a named profile. Its storage is still temporary, preserving
     // the existing session-only contract instead of silently retaining site data.
 #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
     QWebEngineProfileBuilder builder;
-    builder.setPersistentStoragePath(m_session->directory->path());
-    builder.setCachePath(m_session->directory->filePath("cache"));
-    builder.setPersistentCookiesPolicy(QWebEngineProfile::NoPersistentCookies);
+    builder.setAdditionalTrustedCertificates(m_sessionOptions.additionalTrustedCertificates);
+    builder.setPersistentStoragePath(storagePath + "/profile");
+    builder.setCachePath(storagePath + "/cache");
+    builder.setPersistentCookiesPolicy(cookiesPolicy);
     m_profile = builder.createProfile("DockPipeBrowser", nullptr);
 #else
     m_profile = new QWebEngineProfile("DockPipeBrowser");
-    m_profile->setPersistentStoragePath(m_session->directory->path());
-    m_profile->setCachePath(m_session->directory->filePath("cache"));
-    m_profile->setPersistentCookiesPolicy(QWebEngineProfile::NoPersistentCookies);
+    m_profile->setPersistentStoragePath(storagePath + "/profile");
+    m_profile->setCachePath(storagePath + "/cache");
+    m_profile->setPersistentCookiesPolicy(cookiesPolicy);
 #endif
     if (!m_profile) {
-        showStatus(tr("Could not create the browser profile."));
+        m_sessionError = tr("Could not create the browser profile.");
+        showStatus(m_sessionError);
+        m_session.reset();
         return;
     }
+
+    storageLease.retainUntilProcessExit();
+    if (!m_sessionOptions.persistentStoragePath.isEmpty())
+        m_session->persistentStoragePath = storagePath;
+
     new BrowserExtensionStore(m_profile);
     m_session->profile = m_profile;
     m_downloads = new BrowserDownloads(m_profile, this);
@@ -414,7 +668,105 @@ void BrowserWidget::createSession()
         }
     });
     connect(m_downloads, &BrowserDownloads::statusChanged, this, &BrowserWidget::showStatus);
-    addTab();
+    restoreSession();
+    if (!m_tabs->count())
+        addTab();
+}
+
+bool BrowserWidget::saveSession(QString *error) const
+{
+    if (m_sessionOptions.persistentStoragePath.isEmpty())
+        return true;
+    const auto fail = [error](const QString &message) {
+        if (error)
+            *error = message;
+        return false;
+    };
+    if (!m_profile || !m_session || m_session->persistentStoragePath.isEmpty())
+        return fail(tr("Browser session storage is unavailable."));
+    QJsonArray tabs;
+    for (int index = 0; index < m_pages->count(); ++index) {
+        const auto *view = m_pages->widget(index)->findChild<QWebEngineView *>();
+        QUrl target;
+        if (view) {
+            target = view->property("browserPendingNavigation").toUrl();
+            if (!target.isValid())
+                target = view->url();
+        }
+        // Restore only website tabs. Extension popups depend on live extension authorization.
+        const QString url = BrowserRuntime::allowsUrl(target) ? target.toString(QUrl::FullyEncoded) : QString();
+        tabs.append(url);
+    }
+    QJsonArray history;
+    for (const auto &visit : m_history) {
+        if (visit.url.toString().size() <= 8192)
+            history.append(QJsonObject{{"url", visit.url.toString(QUrl::FullyEncoded)},
+                {"title", visit.title.left(200)}, {"time", visit.time.toString(Qt::ISODateWithMs)}});
+    }
+    const QJsonObject state{{"version", 1}, {"context", m_sessionOptions.contextId},
+        {"tabs", tabs}, {"active", m_tabs->currentIndex()}, {"history", history}};
+    const QByteArray contents = QJsonDocument(state).toJson(QJsonDocument::Compact);
+    if (contents.size() > 8 * 1024 * 1024)
+        return fail(tr("Browser session exceeds the storage limit."));
+    QSaveFile file(m_session->persistentStoragePath + "/session.json");
+    if (!file.open(QIODevice::WriteOnly))
+        return fail(tr("Could not open browser session storage."));
+    file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    if (file.write(contents) != contents.size() || !file.commit())
+        return fail(tr("Could not save browser session atomically."));
+    return true;
+}
+
+void BrowserWidget::restoreSession()
+{
+    if (m_session->persistentStoragePath.isEmpty() || !m_sessionOptions.restoreSession)
+        return;
+    QFile file(m_session->persistentStoragePath + "/session.json");
+    if (!file.exists())
+        return;
+    const auto fail = [this]() {
+        m_sessionError = tr("Saved browser session is invalid or exceeds its limits.");
+        showStatus(m_sessionError);
+    };
+    if (!file.open(QIODevice::ReadOnly) || file.size() > 8 * 1024 * 1024) {
+        fail();
+        return;
+    }
+    const auto document = QJsonDocument::fromJson(file.read(8 * 1024 * 1024 + 1));
+    const auto state = document.object();
+    const auto tabs = state.value("tabs").toArray();
+    const auto history = state.value("history").toArray();
+    if (!document.isObject() || state.value("version").toInt() != 1
+        || state.value("context").toString() != m_sessionOptions.contextId
+        || tabs.size() > 32 || history.size() > 500) {
+        fail();
+        return;
+    }
+    for (const auto &tab : tabs) {
+        if (!tab.isString() || tab.toString().size() > 8192) {
+            fail();
+            return;
+        }
+    }
+    for (const auto &entry : history) {
+        const auto visit = entry.toObject();
+        if (visit.value("url").toString().size() > 8192
+            || visit.value("title").toString().size() > 200) {
+            fail();
+            return;
+        }
+    }
+    for (const auto &entry : history) {
+        const auto visit = entry.toObject();
+        m_history.append({visit.value("title").toString(), QUrl(visit.value("url").toString()),
+            QDateTime::fromString(visit.value("time").toString(), Qt::ISODateWithMs)});
+    }
+    for (const auto &tab : tabs) {
+        const QUrl url(tab.toString());
+        addTab(BrowserRuntime::allowsUrl(url) ? url : QUrl());
+    }
+    if (state.value("active").toInt() >= 0 && state.value("active").toInt() < m_tabs->count())
+        m_tabs->setCurrentIndex(state.value("active").toInt());
 }
 
 void BrowserWidget::destroySession()
@@ -472,6 +824,8 @@ QWebEngineView *BrowserWidget::addTab(const QUrl &url)
     welcome->setAlignment(Qt::AlignCenter);
     layout->addWidget(welcome, 1);
     auto *view = BrowserRuntime::createView(m_profile, container);
+    if (m_sessionOptions.configurePage)
+        m_sessionOptions.configurePage(view->page());
     view->setObjectName("browserWebView");
     view->settings()->setAttribute(QWebEngineSettings::JavascriptEnabled, m_javascript);
     view->settings()->setAttribute(QWebEngineSettings::AutoLoadImages, m_images);
@@ -538,7 +892,9 @@ void BrowserWidget::attachTab(QWidget *container, QWebEngineView *view)
             showStatus(success ? QString() : tr("The page did not finish loading. Reload or try another address."));
         }
     });
-    connect(view, &QWebEngineView::urlChanged, this, [this, view](const QUrl &) {
+    connect(view, &QWebEngineView::urlChanged, this, [this, view](const QUrl &url) {
+        if (!url.isEmpty())
+            view->setProperty("browserPendingNavigation", QVariant());
         if (m_view == view)
             updateNavigation();
     });
@@ -619,7 +975,6 @@ void BrowserWidget::selectTab(int index)
         m_downloads = session->downloads;
         m_downloads->setHost(this);
     }
-    m_address->setModified(false);
     updateNavigation();
     if (m_findBar->isVisible())
         findText();
@@ -630,7 +985,8 @@ void BrowserWidget::selectTab(int index)
 void BrowserWidget::updateNavigation()
 {
     if (m_installExtension)
-        m_installExtension->setVisible(m_view && !BrowserExtensionPackage::extensionId(m_view->url().toString()).isEmpty());
+        m_installExtension->setVisible(m_sessionOptions.allowExtensionInstallation && m_view
+            && !BrowserExtensionPackage::extensionId(m_view->url().toString()).isEmpty());
     if (m_destroyingSession)
         return;
     const bool loading = m_view && m_view->property("loading").toBool();
@@ -642,7 +998,13 @@ void BrowserWidget::updateNavigation()
     m_stop->setEnabled(loading);
     m_progress->setVisible(m_chromeVisible && !canvasViewportMode() && loading);
     m_progress->setValue(m_view ? m_view->property("progress").toInt() : 0);
-    if (!m_address->hasFocus() || !m_address->isModified()) {
+    const QVariant draft = m_view ? m_view->property("browserAddressDraft") : QVariant();
+    if (draft.isValid()) {
+        if (m_address->text() != draft.toString())
+            m_address->setText(draft.toString());
+        m_address->setModified(true);
+    } else {
+        m_address->setModified(false);
         const QUrl url = m_view ? m_view->url() : QUrl();
         QString display = url.toDisplayString(QUrl::RemoveUserInfo);
         if (!m_address->hasFocus() && !m_showFullUrl && BrowserRuntime::allowsUrl(url)) {
@@ -660,8 +1022,20 @@ bool BrowserWidget::eventFilter(QObject *object, QEvent *event)
         if (change->propertyName() == "dashboardCanvasPresentation")
             setCanvasPresentationEnabled(property("dashboardCanvasPresentation").toBool());
     }
+    if (object == m_address && event->type() == QEvent::KeyPress) {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (key->key() == Qt::Key_Escape) {
+            if (m_view)
+                m_view->setProperty("browserAddressDraft", QVariant());
+            m_address->setModified(false);
+            updateNavigation();
+            m_address->selectAll();
+            return true;
+        }
+    }
     if (object == m_address && (event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut)) {
-        m_address->setAlignment(event->type() == QEvent::FocusIn ? Qt::AlignLeft : Qt::AlignCenter);
+        const bool hasDraft = m_view && m_view->property("browserAddressDraft").isValid();
+        m_address->setAlignment(event->type() == QEvent::FocusIn || hasDraft ? Qt::AlignLeft : Qt::AlignCenter);
         if (!m_address->isModified())
             updateNavigation();
     }
@@ -733,6 +1107,11 @@ bool BrowserWidget::moveTabTo(QWebEngineView *view, BrowserWidget *destination)
     if (!view || !destination || destination == this || m_printing || destination->m_printing
         || !m_canvasPresentationEnabled || !destination->m_canvasPresentationEnabled
         || destination->m_tabs->count() >= 32)
+        return false;
+    if (m_sessionOptions.additionalTrustedCertificates != destination->m_sessionOptions.additionalTrustedCertificates
+        || m_sessionOptions.contextId != destination->m_sessionOptions.contextId
+        || !m_sessionOptions.persistentStoragePath.isEmpty()
+        || !destination->m_sessionOptions.persistentStoragePath.isEmpty())
         return false;
     auto *container = view->parentWidget();
     const int index = m_pages->indexOf(container);
@@ -839,6 +1218,8 @@ void BrowserWidget::navigate(const QUrl &url)
         showStatus(tr("Enter an HTTP or HTTPS website address without embedded credentials."));
         return;
     }
+    m_view->setProperty("browserAddressDraft", QVariant());
     m_address->setModified(false);
+    m_view->setProperty("browserPendingNavigation", url);
     m_view->load(url);
 }
