@@ -8,10 +8,12 @@ from pathlib import Path
 import re
 import subprocess
 
+from sdk_version import BROWSER_SDK_VERSION
+
 
 REPOSITORY = "Dockpipe-Industries/Spatial-Web"
 PLATFORMS = {"linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64", "windows-amd64"}
-STEMS = {platform: "SpatialWebBrowserSDK-0.1.0-" + platform for platform in PLATFORMS}
+STEMS = {platform: f"SpatialWebBrowserSDK-{BROWSER_SDK_VERSION}-{platform}" for platform in PLATFORMS}
 ASSETS = {stem + suffix for stem in STEMS.values() for suffix in [".tar.gz", ".files.json", ".release.json"]}
 MAX_ASSET_BYTES = 512 << 20
 
@@ -53,7 +55,7 @@ def validate(directory, source_sha):
         required = {
             "schema": 1,
             "product": "SpatialWebBrowserSDK",
-            "version": "0.1.0",
+            "version": BROWSER_SDK_VERSION,
             "platform": platform,
             "qt_version": "6.10.3",
             "source_repository": REPOSITORY,
@@ -147,7 +149,7 @@ def publish(directory):
             or not re.fullmatch(r"[0-9a-f]{40}", source_sha)):
         raise ValueError("SDK publication requires an exact accepted dev workflow dispatch")
     assets = validate(directory, source_sha)
-    tag = "browser-sdk-0.1.0-staging." + source_sha
+    tag = f"browser-sdk-{BROWSER_SDK_VERSION}-staging.{source_sha}"
     # GraphQL establishes the tag target; the REST inventory below discovers
     # drafts without treating a tag-endpoint 404 as release absence.
     query = """query($owner:String!,$name:String!,$tag:String!,$ref:String!){
@@ -174,7 +176,7 @@ def publish(directory):
         run([
             "gh", "release", "create", tag, *[str(directory / name) for name in sorted(ASSETS)],
             "--repo", REPOSITORY, "--target", source_sha, "--draft", "--prerelease",
-            "--latest=false", "--title", "Spatial-Web Browser SDK 0.1.0 candidate",
+            "--latest=false", "--title", f"Spatial-Web Browser SDK {BROWSER_SDK_VERSION} candidate",
             "--notes", "Qualified independent Qt-only Browser SDK matrix. "
             "No application installer or production channel update.",
         ])

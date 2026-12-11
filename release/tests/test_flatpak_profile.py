@@ -78,6 +78,7 @@ class FlatpakProfileTest(unittest.TestCase):
                 publisher.publish(Path('unused'))
             external_operation.assert_not_called()
         from flatpak_profile import STEM, PRODUCT, PLATFORM
+        self.assertEqual(STEM, 'SpatialWebFlatpakBrowserSDK-0.2.0-linux-amd64-flatpak-kde-6.10')
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             archive = directory / (STEM + '.tar.gz')
@@ -85,7 +86,7 @@ class FlatpakProfileTest(unittest.TestCase):
             inventory = directory / (STEM + '.files.json')
             inventory.write_text('{"schema":1,"artifact_class":"sdk","files":[]}')
             metadata = {
-                'schema': 1, 'product': PRODUCT, 'version': '0.1.0', 'platform': PLATFORM,
+                'schema': 1, 'product': PRODUCT, 'version': '0.2.0', 'platform': PLATFORM,
                 'source_repository': publisher.REPOSITORY, 'source_sha': 'a' * 40,
                 'source_state': 'committed-snapshot', 'runtime_bundled': False,
                 'compiler': self.stack['compiler'], 'abi': {'cxx_standard': 17},
@@ -99,7 +100,7 @@ class FlatpakProfileTest(unittest.TestCase):
             receipt.write_text(json.dumps(metadata))
             self.assertEqual(len(publisher.validate(directory, 'a' * 40)), 3)
             for change in ({'source_state': 'local-proof'}, {'checks': sorted(CHECKS - {'flatpak-installed-runtime-dom'})},
-                           {'qt_version': '6.10.3'}, {'source_sha': 'b' * 40}):
+                           {'qt_version': '6.10.3'}, {'source_sha': 'b' * 40}, {'version': '0.1.0'}):
                 altered = dict(metadata, **change)
                 receipt.write_text(json.dumps(altered))
                 with self.subTest(change=change), self.assertRaises(ValueError):

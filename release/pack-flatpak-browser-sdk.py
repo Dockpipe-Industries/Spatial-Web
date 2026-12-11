@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import tarfile
 from flatpak_profile import CHECKS, PRODUCT, PLATFORM, STEM, read_stack
+from sdk_version import BROWSER_SDK_VERSION
 
 specification = importlib.util.spec_from_file_location("native_packer", Path(__file__).with_name("pack-sdk.py"))
 native = importlib.util.module_from_spec(specification)
@@ -57,7 +58,7 @@ def pack(sdk, output, build_directory, qualification):
                 with path.open("rb") as source:
                     bundle.addfile(member, source)
     metadata = {
-        "schema": 1, "product": PRODUCT, "version": "0.1.0", "platform": PLATFORM,
+        "schema": 1, "product": PRODUCT, "version": BROWSER_SDK_VERSION, "platform": PLATFORM,
         "source_repository": "Dockpipe-Industries/Spatial-Web", "source_sha": proof["source_sha"],
         "source_state": proof["source_state"], "runtime_bundled": False,
         "compiler": stack["compiler"], "abi": {"cxx_standard": 17},
