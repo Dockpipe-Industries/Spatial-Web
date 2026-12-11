@@ -3,7 +3,7 @@
 Spatial-Web owns a reusable ordinary browser, a separate spatial content discovery
 and composition SDK, and the standalone ordinary browser shell.
 
-- `SpatialWebBrowser` 0.1.0: installed CMake target `SpatialWeb::Browser`.
+- `SpatialWebBrowser` 0.2.0: installed CMake target `SpatialWeb::Browser`.
 - `SpatialWebComposition` 0.1.0: installed CMake target `SpatialWeb::Composition`.
 - `SpatialWebProjection` 0.1.0: installed CMake target `SpatialWeb::Projection`.
 - `spatial-web`: ordinary and spatial browser shell using the shared components.
@@ -19,7 +19,7 @@ See [composition boundaries](docs/composition-boundary.md),
 Local candidate artifacts are not a hosted release or native interaction proof.
 
 The separate `flatpak-kde-6.10` Browser ABI profile exports
-`SpatialWebFlatpakBrowser` and the same `SpatialWeb::Browser` target. It binds the
+`SpatialWebFlatpakBrowser` 0.2.0 and the same `SpatialWeb::Browser` target. It binds the
 official KDE Core/Gui/Widgets/Network/PrintSupport 6.10.3 distribution and BaseApp
 WebEngineCore/WebEngineWidgets 6.10.2, GNU 15.2.0, and the three immutable OSTree
 commits in `release/flatpak-stack.lock.json`. It cannot substitute for the five

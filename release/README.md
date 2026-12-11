@@ -10,8 +10,12 @@ then configures/builds/runs a relocated archive consumer before writing its rece
 Only Linux amd64 has local qualification evidence; the other runners remain a
 hosted qualification gate until the matrix executes successfully.
 
-Browser assets use platform-prefixed archive, `.files.json` and `.release.json`
-names to coexist in one candidate. Projection uses `sdk-files.json`,
+Native and Flatpak Browser assets carry SDK version `0.2.0` in the archive and JSON
+filenames, release receipt and candidate tags. Native tags begin with
+`browser-sdk-0.2.0-staging.` and Flatpak tags with `flatpak-browser-sdk-0.2.0-staging.`.
+Rebuild consumers against the exact profile because `BrowserWidget` changed binary
+layout. Composition and Projection retain package version `0.1.0`. Newly built
+Composition packages require exact native Browser `0.2.0`. Projection uses `sdk-files.json`,
 `sdk-release.json` and `SpatialWebProjectionSDK-0.1.0-linux-amd64.tar.gz` for the
 existing bounded SDK resolver. Both metadata schemas include source commit, exact
 Qt version, actual CMake compiler ID/version, C++17 ABI, archive hash/bytes and

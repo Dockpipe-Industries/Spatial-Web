@@ -8,12 +8,12 @@ from pathlib import Path
 import re
 import subprocess
 
-from flatpak_profile import CHECKS, read_stack
+from flatpak_profile import CHECKS, PLATFORM, PRODUCT, STEM, read_stack
+from sdk_version import BROWSER_SDK_VERSION
 
 
 REPOSITORY = "Dockpipe-Industries/Spatial-Web"
-PLATFORMS = {"linux-amd64-flatpak-kde-6.10"}
-STEMS = {platform: "SpatialWebFlatpakBrowserSDK-0.1.0-" + platform for platform in PLATFORMS}
+STEMS = {PLATFORM: STEM}
 ASSETS = {stem + suffix for stem in STEMS.values() for suffix in [".tar.gz", ".files.json", ".release.json"]}
 MAX_ASSET_BYTES = 512 << 20
 
@@ -54,8 +54,8 @@ def validate(directory, source_sha):
         metadata = json.loads((directory / (stem + ".release.json")).read_text())
         required = {
             "schema": 1,
-            "product": "SpatialWebFlatpakBrowserSDK",
-            "version": "0.1.0",
+            "product": PRODUCT,
+            "version": BROWSER_SDK_VERSION,
             "platform": platform,
             "source_repository": REPOSITORY,
             "source_sha": source_sha,
@@ -149,7 +149,7 @@ def publish(directory):
             or not re.fullmatch(r"[0-9a-f]{40}", source_sha)):
         raise ValueError("SDK publication requires an exact accepted dev workflow dispatch")
     assets = validate(directory, source_sha)
-    tag = "flatpak-browser-sdk-0.1.0-staging." + source_sha
+    tag = f"flatpak-browser-sdk-{BROWSER_SDK_VERSION}-staging.{source_sha}"
     # GraphQL establishes the tag target; the REST inventory below discovers
     # drafts without treating a tag-endpoint 404 as release absence.
     query = """query($owner:String!,$name:String!,$tag:String!,$ref:String!){
@@ -176,7 +176,7 @@ def publish(directory):
         run([
             "gh", "release", "create", tag, *[str(directory / name) for name in sorted(ASSETS)],
             "--repo", REPOSITORY, "--target", source_sha, "--draft", "--prerelease",
-            "--latest=false", "--title", "Spatial-Web Flatpak Browser SDK 0.1.0 candidate",
+            "--latest=false", "--title", f"Spatial-Web Flatpak Browser SDK {BROWSER_SDK_VERSION} candidate",
             "--notes", "Qualified official KDE Flatpak Browser ABI profile. "
             "No application installer or production channel update.",
         ])
