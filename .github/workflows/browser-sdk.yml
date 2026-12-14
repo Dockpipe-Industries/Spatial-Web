@@ -27,13 +27,13 @@ jobs:
             architecture: linux_gcc_arm64
             kit: gcc_arm64
             python: python3
-          - runner: macos-15-intel
+          - runner: macos-26-intel
             platform: darwin-amd64
             host: mac
             architecture: clang_64
             kit: macos
             python: python3
-          - runner: macos-15
+          - runner: macos-26
             platform: darwin-arm64
             host: mac
             architecture: clang_64
