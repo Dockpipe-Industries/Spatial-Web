@@ -1,6 +1,9 @@
 name: Browser SDK binary candidate matrix
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [staging, master]
   workflow_dispatch:
     inputs:
       publish:
@@ -10,41 +13,39 @@ on:
 permissions:
   contents: read
 jobs:
+  platforms:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - name: Select native SDK platforms
+        id: select
+        shell: bash
+        env:
+          # Publishing from dev produces a complete staging candidate.
+          INCLUDE_INTEL: >-
+            ${{ github.base_ref == 'staging' || github.base_ref == 'master' ||
+            github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/master' ||
+            (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && inputs.publish) }}
+        run: |
+          set -euo pipefail
+          matrix=$(jq -cn '
+            [
+              {"runner": "ubuntu-22.04", "platform": "linux-amd64", "host": "linux", "architecture": "linux_gcc_64", "kit": "gcc_64", "python": "python3"},
+              {"runner": "ubuntu-24.04-arm", "platform": "linux-arm64", "host": "linux_arm64", "architecture": "linux_gcc_arm64", "kit": "gcc_arm64", "python": "python3"},
+              {"runner": "macos-26-intel", "platform": "darwin-amd64", "host": "mac", "architecture": "clang_64", "kit": "macos", "python": "python3"},
+              {"runner": "macos-26", "platform": "darwin-arm64", "host": "mac", "architecture": "clang_64", "kit": "macos", "python": "python3"},
+              {"runner": "windows-2025", "platform": "windows-amd64", "host": "windows", "architecture": "win64_msvc2022_64", "kit": "msvc2022_64", "python": "python"}
+            ] | {include: map(select(.platform != "darwin-amd64" or env.INCLUDE_INTEL == "true"))}
+          ')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: platforms
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-22.04
-            platform: linux-amd64
-            host: linux
-            architecture: linux_gcc_64
-            kit: gcc_64
-            python: python3
-          - runner: ubuntu-24.04-arm
-            platform: linux-arm64
-            host: linux_arm64
-            architecture: linux_gcc_arm64
-            kit: gcc_arm64
-            python: python3
-          - runner: macos-26-intel
-            platform: darwin-amd64
-            host: mac
-            architecture: clang_64
-            kit: macos
-            python: python3
-          - runner: macos-26
-            platform: darwin-arm64
-            host: mac
-            architecture: clang_64
-            kit: macos
-            python: python3
-          - runner: windows-2025
-            platform: windows-amd64
-            host: windows
-            architecture: win64_msvc2022_64
-            kit: msvc2022_64
-            python: python
+      matrix: ${{ fromJSON(needs.platforms.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
