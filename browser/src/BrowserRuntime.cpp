@@ -78,7 +78,9 @@ QWebEngineView *BrowserRuntime::createView(QWebEngineProfile *profile, QWidget *
 {
     auto *view = new QWebEngineView(parent);
     view->setPage(new BrowserPage(profile, view));
-    view->settings()->setAttribute(QWebEngineSettings::JavascriptCanOpenWindows, false);
+    // Deliver requests to the host, which checks the user gesture and destination
+    // before opening a page. Without a host handler, new windows stay unopened.
+    view->settings()->setAttribute(QWebEngineSettings::JavascriptCanOpenWindows, true);
     view->settings()->setAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls, false);
     view->settings()->setAttribute(QWebEngineSettings::FullScreenSupportEnabled, false);
     view->settings()->setAttribute(QWebEngineSettings::PlaybackRequiresUserGesture, true);

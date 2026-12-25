@@ -1,4 +1,5 @@
 #include "BrowserRuntime.h"
+#include "BrowserExtensionsDialog.h"
 #include "BrowserWidget.h"
 #include "BrowserTabBar.h"
 #include "BrowserPreferences.h"
@@ -551,6 +552,39 @@ class BrowserTest : public QObject
     Q_OBJECT
 
 private slots:
+    void managingExtensionsDoesNotInstallCurrentListing()
+    {
+        BrowserWidget browser;
+        auto *view = browser.activeView();
+        QVERIFY(view);
+        const QUrl listing("https://chromewebstore.google.com/detail/fixture/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        // Use a fixture page so setHtml can load its inline data without
+        // changing production navigation policy or contacting the Store.
+        view->setPage(new QWebEnginePage(view->page()->profile(), view));
+        view->setHtml("<title>Fixture listing</title>", listing);
+        auto *install = browser.findChild<QPushButton *>("browserInstallExtension");
+        QVERIFY(install);
+        QVERIFY(waitUntil([&]() { return view->url() == listing && !install->isHidden(); }));
+
+        auto *manage = browser.findChild<QAction *>("browserExtensionsAction");
+        QVERIFY(manage);
+        manage->trigger();
+        auto *dialog = browser.findChild<BrowserExtensionsDialog *>();
+        QVERIFY(dialog);
+        auto *status = dialog->findChild<QLabel *>("browserExtensionsStatus");
+        QVERIFY(status);
+        QVERIFY(!status->text().contains("Downloading"));
+#if QT_CONFIG(webengine_extensions)
+        auto *browse = dialog->findChild<QPushButton *>("browserBrowseWebStore");
+        QVERIFY(browse && browse->isEnabled());
+        QSignalSpy requested(dialog, &BrowserExtensionsDialog::openUrl);
+        disconnect(dialog, &BrowserExtensionsDialog::openUrl, &browser, nullptr);
+        browse->click();
+        QCOMPARE(requested.count(), 1);
+        QCOMPARE(requested.first().first().toUrl().host(), "chromewebstore.google.com");
+#endif
+    }
+
     void canvasViewportIsContextScoped()
     {
         BrowserWidget browser;

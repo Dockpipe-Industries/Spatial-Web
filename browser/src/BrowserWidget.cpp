@@ -4,6 +4,7 @@
 #include "BrowserRuntime.h"
 #include "BrowserPreferences.h"
 #include "BrowserExtensionStore.h"
+#include "BrowserContextExtensions.h"
 #include "BrowserExtensionPackage.h"
 #include "BrowserHostServices.h"
 
@@ -34,6 +35,7 @@
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QStackedWidget>
+#include <QSplitter>
 #include <QTabBar>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -344,7 +346,7 @@ void BrowserWidget::buildChrome()
     connect(m_tabs, &BrowserTabBar::tearOutRequested, this, [this](int index, const QPoint &position) {
         if (!m_canvasPresentationEnabled || m_printing || index < 0 || index >= m_pages->count())
             return;
-        auto *view = m_pages->widget(index)->findChild<QWebEngineView *>();
+        auto *view = m_pages->widget(index)->findChild<QWebEngineView *>("browserWebView");
         if (view)
             emit tabTearOutRequested(view, position);
     });
@@ -386,12 +388,19 @@ void BrowserWidget::buildChrome()
     addressLayout->addWidget(m_address, 1);
     addressLayout->addWidget(go);
     toolbar->addWidget(addressPill, 1);
-    m_installExtension = new QPushButton(tr("Add extension…"));
+    m_installExtension = new QPushButton(tr("Add to browser…"));
     m_installExtension->setObjectName("browserInstallExtension");
-    m_installExtension->setToolTip(tr("Install this Chrome Web Store extension in Dockpipe"));
+    m_installExtension->setToolTip(tr("Download this Chrome Web Store extension and review its permissions"));
+    m_installExtension->setStyleSheet("padding: 6px 12px; font-weight: bold; background: palette(highlight); color: palette(highlighted-text); border-radius: 12px;");
     m_installExtension->hide();
-    toolbar->addWidget(m_installExtension);
-    connect(m_installExtension, &QPushButton::clicked, this, &BrowserWidget::showExtensions);
+    connect(m_installExtension, &QPushButton::clicked, this, [this]() {
+        if (!m_view)
+            return;
+
+        const QString id = BrowserExtensionPackage::extensionId(m_view->url().toString());
+        if (!id.isEmpty())
+            openExtensionsDialog(id);
+    });
     auto *extensions = iconButton(BrowserHostServices::Icon::Extensions, tr("Extensions"), "browserExtensions");
     auto *downloads = iconButton(BrowserHostServices::Icon::Download, tr("Downloads"), "browserDownloads");
     m_extensionsButton = extensions;
@@ -402,6 +411,7 @@ void BrowserWidget::buildChrome()
     toolbar->addWidget(downloads);
     toolbar->addWidget(more);
     chromeLayout->addWidget(m_toolbar);
+    chromeLayout->addWidget(m_installExtension, 0, Qt::AlignRight);
     layout->addWidget(chrome);
     m_progress = new QProgressBar;
     m_progress->setTextVisible(false);
@@ -650,7 +660,19 @@ void BrowserWidget::createSession()
     if (!m_sessionOptions.persistentStoragePath.isEmpty())
         m_session->persistentStoragePath = storagePath;
 
-    new BrowserExtensionStore(m_profile);
+    // Creating the store schedules restoration from the shared local catalog.
+    if (m_sessionOptions.allowExtensionInstallation)
+        new BrowserExtensionStore(m_profile);
+#if QT_CONFIG(webengine_extensions)
+    if (!m_sessionOptions.allowExtensionInstallation && !m_sessionOptions.persistentStoragePath.isEmpty()) {
+        auto *extensions = new BrowserContextExtensions(m_profile, storagePath, m_sessionOptions.contextId, this);
+        connect(extensions, &BrowserContextExtensions::openUrl, this, [this](const QUrl &url) {
+            if (BrowserRuntime::allowsNavigation(url, m_profile))
+                addTab(url);
+        });
+    }
+#endif
+
     m_session->profile = m_profile;
     m_downloads = new BrowserDownloads(m_profile, this);
     m_downloads->setParent(nullptr);
@@ -686,7 +708,7 @@ bool BrowserWidget::saveSession(QString *error) const
         return fail(tr("Browser session storage is unavailable."));
     QJsonArray tabs;
     for (int index = 0; index < m_pages->count(); ++index) {
-        const auto *view = m_pages->widget(index)->findChild<QWebEngineView *>();
+        const auto *view = m_pages->widget(index)->findChild<QWebEngineView *>("browserWebView");
         QUrl target;
         if (view) {
             target = view->property("browserPendingNavigation").toUrl();
@@ -815,15 +837,19 @@ QWebEngineView *BrowserWidget::addTab(const QUrl &url)
         showStatus(tr("32 tabs are open. Close a tab before opening another."));
         return nullptr;
     }
-    auto *container = new QWidget;
-    auto *layout = new QVBoxLayout(container);
+    auto *container = new QSplitter(Qt::Vertical);
+    container->setObjectName("browserTabSplitter");
+    container->setChildrenCollapsible(false);
+    auto *viewport = new QWidget;
+    container->addWidget(viewport);
+    auto *layout = new QVBoxLayout(viewport);
     layout->setContentsMargins(0, 0, 0, 0);
     auto *welcome = new QLabel(canvasViewportMode() ? tr("Open a site\n\nPress Ctrl+L or show browser controls.")
         : tr("Browse the web\n\nSearch or enter an address above."));
     welcome->setObjectName("browserWelcome");
     welcome->setAlignment(Qt::AlignCenter);
     layout->addWidget(welcome, 1);
-    auto *view = BrowserRuntime::createView(m_profile, container);
+    auto *view = BrowserRuntime::createView(m_profile, viewport);
     if (m_sessionOptions.configurePage)
         m_sessionOptions.configurePage(view->page());
     view->setObjectName("browserWebView");
@@ -923,11 +949,43 @@ void BrowserWidget::attachTab(QWidget *container, QWebEngineView *view)
             requestSitePermission(view, origin, feature);
         });
     connect(view->page(), &QWebEnginePage::newWindowRequested, this, [this, view](QWebEngineNewWindowRequest &request) {
-        if (!request.isUserInitiated() || !BrowserRuntime::allowsNavigation(request.requestedUrl(), view->page()->profile()))
+        if (!request.isUserInitiated()) {
+            showStatus(tr("A website pop-up was blocked. Click the site's sign-in button to try again."));
             return;
-        if (auto *destination = addTab())
-            request.openIn(destination->page());
+        }
+
+        // Authentication flows often open a blank child synchronously, then redirect it
+        // after an asynchronous request. Keep that child and its opener relationship.
+        const QUrl requestedUrl = request.requestedUrl();
+        const bool blankChild = requestedUrl.isEmpty() || requestedUrl == QUrl("about:blank");
+        if (!blankChild && !BrowserRuntime::allowsNavigation(requestedUrl, view->page()->profile())) {
+            showStatus(tr("The website tried to open an unsupported pop-up address."));
+            return;
+        }
+
+        const auto openerSession = m_tabSessions.value(view);
+        if (!openerSession)
+            return;
+
+        // A background tab may belong to a different session from the selected tab.
+        // Create its child in the opener's profile, including its cookie store.
+        m_session = openerSession;
+        m_profile = openerSession->profile;
+        m_downloads = openerSession->downloads;
+        auto *destination = addTab();
+        if (!destination) {
+            selectTab(m_tabs->currentIndex());
+            return;
+        }
+
+        destination->setProperty("browserScriptOpened", true);
+        request.openIn(destination->page());
     });
+    connect(view->page(), &QWebEnginePage::windowCloseRequested, this,
+        [this, tab = QPointer<QWidget>(container), child = QPointer<QWebEngineView>(view)]() {
+            if (tab && child && child->property("browserScriptOpened").toBool())
+                closeTab(m_pages->indexOf(tab));
+        }, Qt::QueuedConnection);
     m_tabs->setCurrentIndex(index);
     selectTab(index);
 }
@@ -941,7 +999,7 @@ void BrowserWidget::closeTab(int index)
         return;
     }
     auto *page = m_pages->widget(index);
-    if (page->findChild<QWebEngineView *>() == m_view) {
+    if (page->findChild<QWebEngineView *>("browserWebView") == m_view) {
         emit activeViewAboutToChange(m_view);
         m_view = nullptr;
     }
@@ -949,7 +1007,7 @@ void BrowserWidget::closeTab(int index)
         const QSignalBlocker blocker(m_tabs);
         m_pages->removeWidget(page);
         m_tabs->removeTab(index);
-        auto *view = page->findChild<QWebEngineView *>();
+        auto *view = page->findChild<QWebEngineView *>("browserWebView");
         delete page;
         m_tabSessions.remove(view);
     }
@@ -963,7 +1021,7 @@ void BrowserWidget::selectTab(int index)
 {
     if (index < 0 || index >= m_pages->count() || m_destroyingSession)
         return;
-    auto *next = m_pages->widget(index)->findChild<QWebEngineView *>();
+    auto *next = m_pages->widget(index)->findChild<QWebEngineView *>("browserWebView");
     const bool changed = m_view != next;
     if (changed && m_view)
         emit activeViewAboutToChange(m_view);
@@ -1110,13 +1168,17 @@ bool BrowserWidget::moveTabTo(QWebEngineView *view, BrowserWidget *destination)
         return false;
     if (m_sessionOptions.additionalTrustedCertificates != destination->m_sessionOptions.additionalTrustedCertificates
         || m_sessionOptions.contextId != destination->m_sessionOptions.contextId
+        || m_sessionOptions.allowExtensionInstallation != destination->m_sessionOptions.allowExtensionInstallation
         || !m_sessionOptions.persistentStoragePath.isEmpty()
         || !destination->m_sessionOptions.persistentStoragePath.isEmpty())
         return false;
-    auto *container = view->parentWidget();
-    const int index = m_pages->indexOf(container);
     const auto session = m_tabSessions.value(view);
-    if (index < 0 || !session)
+    if (!session || !view->parentWidget())
+        return false;
+
+    auto *container = view->parentWidget()->parentWidget();
+    const int index = m_pages->indexOf(container);
+    if (index < 0)
         return false;
 
     cancelPermissionPrompts();
@@ -1145,7 +1207,7 @@ bool BrowserWidget::moveTabTo(QWebEngineView *view, BrowserWidget *destination)
     QWidget *blank = nullptr;
     if (destination->m_pages->count() == 1) {
         auto *candidate = destination->m_pages->widget(0);
-        auto *candidateView = candidate->findChild<QWebEngineView *>();
+        auto *candidateView = candidate->findChild<QWebEngineView *>("browserWebView");
         if (candidateView && candidateView->url().isEmpty())
             blank = candidate;
     }
@@ -1174,7 +1236,7 @@ void BrowserWidget::setBackgroundSuspended(bool suspended)
     m_backgroundSuspended = suspended;
     if (suspended)
         cancelPermissionPrompts();
-    for (auto *view : m_pages->findChildren<QWebEngineView *>()) {
+    for (auto *view : m_pages->findChildren<QWebEngineView *>("browserWebView")) {
         auto *page = view->page();
         const bool activate = !suspended && view == m_view;
         page->setAudioMuted(!activate);

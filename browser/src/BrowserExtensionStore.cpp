@@ -1,6 +1,8 @@
 #include "BrowserExtensionStore.h"
 
+#include <QCryptographicHash>
 #include <QDir>
+#include <QMap>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
@@ -54,9 +56,12 @@ bool validateManifest(const QString &root, QString *error)
     return true;
 }
 
-bool copyExtension(const QString &source, const QString &destination, QString *error)
+bool copyExtension(const QString &source,
+    const QString &destination,
+    QString *error,
+    QByteArray *digest = nullptr)
 {
-    if (QFileInfo(source).isSymLink() || !QFileInfo(source).isDir())
+    if (QFileInfo(source).isJunction() || QFileInfo(source).isSymLink() || !QFileInfo(source).isDir())
         return fail(error, QObject::tr("The extension source must be a real directory."));
     if (!validateManifest(source, error))
         return false;
@@ -65,6 +70,7 @@ bool copyExtension(const QString &source, const QString &destination, QString *e
 
     QDirIterator iterator(source, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System,
         QDirIterator::Subdirectories);
+    QMap<QString, QByteArray> hashes;
     qint64 totalBytes = 0;
     int entries = 0;
     const QDir sourceDirectory(source);
@@ -72,7 +78,7 @@ bool copyExtension(const QString &source, const QString &destination, QString *e
         iterator.next();
         const QFileInfo information = iterator.fileInfo();
         const QString relative = sourceDirectory.relativeFilePath(information.absoluteFilePath());
-        if (++entries > maximumEntries || information.isSymLink() || relative == ".."
+        if (++entries > maximumEntries || information.isSymLink() || information.isJunction() || relative == ".."
             || relative.startsWith("../") || QDir::isAbsolutePath(relative))
             return fail(error, QObject::tr("Extension content contains a link or exceeds 4096 entries."));
         const QString target = QDir(destination).filePath(relative);
@@ -88,21 +94,51 @@ bool copyExtension(const QString &source, const QString &destination, QString *e
             QSaveFile output(target);
             if (!input.open(QIODevice::ReadOnly) || !output.open(QIODevice::WriteOnly))
                 return fail(error, QObject::tr("Could not copy an extension file."));
+            QCryptographicHash hash(QCryptographicHash::Sha256);
             qint64 copied = 0;
             while (!input.atEnd()) {
                 const QByteArray chunk = input.read(65536);
+                if (digest)
+                    hash.addData(chunk);
                 copied += chunk.size();
                 if (chunk.isEmpty() || copied > size || output.write(chunk) != chunk.size())
                     return fail(error, QObject::tr("An extension file changed or could not be copied."));
             }
+            if (digest)
+                hashes.insert(relative, hash.result());
             if (copied != size || !output.commit())
                 return fail(error, QObject::tr("Could not finish copying an extension file."));
         } else {
             return fail(error, QObject::tr("Extension content contains an unsupported filesystem entry."));
         }
     }
+    if (digest) {
+        QCryptographicHash package(QCryptographicHash::Sha256);
+        for (auto it = hashes.cbegin(); it != hashes.cend(); ++it) {
+            package.addData(it.key().toUtf8());
+            package.addData(QByteArrayView("\0", 1));
+            package.addData(it.value());
+        }
+        *digest = package.result().toHex();
+    }
     return true;
 }
+}
+
+QByteArray BrowserExtensionStore::snapshot(const QString &id,
+    const QString &destination,
+    QString *error)
+{
+    if (!loadRegistry(error) || !m_entries.contains(id) || !enabled(id)) {
+        fail(error, tr("This extension is no longer enabled locally."));
+        return {};
+    }
+
+    QByteArray digest;
+    if (!copyExtension(QDir(m_root).filePath(id), destination, error, &digest))
+        return {};
+
+    return digest + ':' + m_entries.value(id).toObject().value("installation").toString().toUtf8();
 }
 
 BrowserExtensionStore::BrowserExtensionStore(QWebEngineProfile *profile, QObject *parent, const QString &root)
@@ -160,7 +196,7 @@ bool BrowserExtensionStore::loadRegistry(QString *error)
     const QFileInfo rootInformation(m_root);
     const QString registryPath = QDir(m_root).filePath("registry.json");
     const QFileInfo registryInformation(registryPath);
-    if (rootInformation.isSymLink() || (rootInformation.exists() && !rootInformation.isDir())
+    if (rootInformation.isSymLink() || rootInformation.isJunction() || (rootInformation.exists() && !rootInformation.isDir())
         || registryInformation.isSymLink()
         || (registryInformation.exists() && !registryInformation.isFile()))
         return fail(error, tr("Extension storage and its registry must not be symbolic links or special files."));
@@ -184,7 +220,8 @@ bool BrowserExtensionStore::loadRegistry(QString *error)
     for (auto entry = entries.begin(); entry != entries.end(); ++entry) {
         if (!validId(entry.key()) || !entry.value().isObject()
             || !entry.value().toObject().value("enabled").isBool()
-            || QFileInfo(QDir(m_root).filePath(entry.key())).isSymLink())
+            || QFileInfo(QDir(m_root).filePath(entry.key())).isSymLink()
+            || QFileInfo(QDir(m_root).filePath(entry.key())).isJunction())
             return fail(error, tr("The saved extension registry contains an invalid entry or linked directory."));
     }
     m_entries = entries;
@@ -244,7 +281,8 @@ bool BrowserExtensionStore::persist(const QWebEngineExtensionInfo &extension, QS
         return fail(error, tr("Could not publish the managed extension directory."));
     }
     QJsonObject entries = m_entries;
-    entries.insert(extension.id(), QJsonObject{{"enabled", false}});
+    entries.insert(extension.id(), QJsonObject{{"enabled", false},
+        {"installation", QUuid::createUuid().toString(QUuid::WithoutBraces)}});
     if (!saveRegistry(entries, error)) {
         QDir(destination).removeRecursively();
         return false;
@@ -286,7 +324,9 @@ bool BrowserExtensionStore::setEnabled(const QString &id, bool enabled, QString 
     if (key.isEmpty())
         return fail(error, tr("This extension is not saved in Dockpipe."));
     QJsonObject entries = m_entries;
-    entries.insert(key, QJsonObject{{"enabled", enabled}});
+    auto entry = entries.value(key).toObject();
+    entry.insert("enabled", enabled);
+    entries.insert(key, entry);
     return saveRegistry(entries, error);
 }
 

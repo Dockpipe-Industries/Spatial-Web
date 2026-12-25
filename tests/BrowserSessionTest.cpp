@@ -1,4 +1,5 @@
 #include "BrowserRuntime.h"
+#include "BrowserExtensionStore.h"
 #include "BrowserWidget.h"
 #include "BrowserExtensionsDialog.h"
 
@@ -107,6 +108,15 @@ int main(int argc, char **argv)
     if (arguments.size() == 3) {
         const QString mode = arguments.at(1);
         options.persistentStoragePath = arguments.at(2);
+        if (mode == "--restricted") {
+            options.allowExtensionInstallation = false;
+            BrowserWidget restricted(options);
+            CHECK_SESSION(restricted.activeView());
+            CHECK_SESSION(!BrowserExtensionStore::forProfile(restricted.activeView()->page()->profile()));
+            CHECK_SESSION(restricted.saveSession());
+            return 0;
+        }
+
         if (mode == "--hold")
             return holdSession(options);
         if (mode == "--upgrade-preview")
@@ -177,6 +187,12 @@ int main(int argc, char **argv)
     preview.start(program, {"--upgrade-preview", storage.path() + "/preview"});
     CHECK_SESSION(waitForChild(preview));
 
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        QProcess restricted;
+        restricted.start(program, {"--restricted", storage.filePath("restricted")});
+        CHECK_SESSION(waitForChild(restricted));
+    }
+
     {
         auto occupied = options;
         occupied.persistentStoragePath = storage.path() + "/occupied";
@@ -212,6 +228,18 @@ int main(int argc, char **argv)
         CHECK_SESSION(!restricted.findChild<BrowserExtensionsDialog *>());
         CHECK_SESSION(restricted.findChild<QLabel *>("browserStatus")->text().contains("not authorized"));
         CHECK_SESSION(restricted.findChild<QPushButton *>("browserInstallExtension")->isHidden());
+
+        BrowserSessionOptions localOptions;
+        localOptions.contextId = restrictedOptions.contextId;
+        BrowserWidget local(localOptions);
+        CHECK_SESSION(local.activeView());
+        CHECK_SESSION(BrowserExtensionStore::forProfile(local.activeView()->page()->profile()));
+        CHECK_SESSION(!BrowserExtensionStore::forProfile(restricted.activeView()->page()->profile()));
+
+        local.setCanvasPresentationEnabled(true);
+        restricted.setCanvasPresentationEnabled(true);
+        CHECK_SESSION(!local.moveTabTo(local.activeView(), &restricted));
+        CHECK_SESSION(!restricted.moveTabTo(restricted.activeView(), &local));
     }
     return 0;
 }

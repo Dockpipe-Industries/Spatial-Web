@@ -1,4 +1,5 @@
 #include "BrowserExtensionsDialog.h"
+#include "BrowserContextExtensions.h"
 #include "BrowserExtensionPackage.h"
 #include "BrowserExtensionStore.h"
 
@@ -50,7 +51,15 @@ BrowserExtensionsDialog::BrowserExtensionsDialog(QWebEngineProfile *profile, QWi
     m_details->setTextInteractionFlags(Qt::TextSelectableByMouse);
     layout->addWidget(m_details);
     auto *actions = new QHBoxLayout;
-    m_webStore = new QPushButton(tr("Add from Chrome Web Store…"));
+    auto *browse = new QPushButton(tr("Browse Chrome Web Store"));
+    browse->setObjectName("browserBrowseWebStore");
+    connect(browse, &QPushButton::clicked, this, [this]() {
+        QPointer<BrowserExtensionsDialog> owner(this);
+        emit openUrl(QUrl("https://chromewebstore.google.com/category/extensions"));
+        if (owner)
+            accept();
+    });
+    m_webStore = new QPushButton(tr("Add by URL or ID…"));
     m_webStore->setObjectName("browserExtensionWebStore");
     m_package = new QPushButton(tr("Install package…"));
     m_package->setObjectName("browserExtensionPackage");
@@ -63,6 +72,7 @@ BrowserExtensionsDialog::BrowserExtensionsDialog(QWebEngineProfile *profile, QWi
     m_open = new QPushButton(tr("Open extension"));
     m_open->setObjectName("browserExtensionOpen");
     auto *installActions = new QHBoxLayout;
+    installActions->addWidget(browse);
     installActions->addWidget(m_webStore);
     installActions->addWidget(m_package);
     installActions->addWidget(m_load);
@@ -159,6 +169,7 @@ void BrowserExtensionsDialog::setBusy(bool busy)
     m_busy = busy;
     m_load->setEnabled(m_available && !busy);
     m_webStore->setEnabled(m_available && !busy);
+    findChild<QPushButton *>("browserBrowseWebStore")->setEnabled(m_available && !busy);
     m_package->setEnabled(m_available && !busy);
     updateSelection();
 }
@@ -422,9 +433,9 @@ static bool saveExtensionKey(const QWebEngineExtensionInfo &extension, const QSt
     return true;
 }
 
-static QString extensionPermissions(const QWebEngineExtensionInfo &extension, QString *error)
+QString extensionPermissions(const QString &path, QString *error)
 {
-    QFile manifest(QDir(extension.path()).filePath("manifest.json"));
+    QFile manifest(QDir(path).filePath("manifest.json"));
     if (!manifest.open(QIODevice::ReadOnly) || manifest.size() > 1024 * 1024) {
         *error = QObject::tr("The installed manifest could not be read for permission review.");
         return {};
@@ -481,7 +492,7 @@ void BrowserExtensionsDialog::finishInstall(const QWebEngineExtensionInfo &exten
         m_status->setText(error);
         return;
     }
-    const QString permissions = extensionPermissions(extension, &error);
+    const QString permissions = extensionPermissions(extension.path(), &error);
     if (!error.isEmpty()) {
         setBusy(false);
         manager->uninstallExtension(extension);

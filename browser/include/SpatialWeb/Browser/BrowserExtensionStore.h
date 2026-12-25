@@ -31,6 +31,8 @@ signals:
     void restoreFailed(const QString &message);
 
 private:
+    friend class BrowserContextExtensions;
+    QByteArray snapshot(const QString &id, const QString &destination, QString *error);
     bool loadRegistry(QString *error);
     bool beginMutation(std::unique_ptr<QLockFile> &lock, QString *error);
     QString storedId(const QString &id) const;

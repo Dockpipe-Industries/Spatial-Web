@@ -57,8 +57,42 @@ their navigation authority belongs to the live extension.
 `saveSession()` writes browser tab and history metadata. Chromium manages its own
 profile data. Profile-scoped CA certificates add trust alongside platform roots.
 A page configuration callback runs before the first navigation. Native hosts can
-disable extension installation when the renderer is the only authorized network
-route.
+set `allowExtensionInstallation` to false when only the renderer may use the
+network. This blocks native installation and skips automatic restoration from
+the local catalog. Tabs can move only between widgets with matching extension
+policy.
+
+### Using the browser
+
+- A click can open a sign-in tab, including one that starts blank and navigates
+  later. The new tab shares its opener's profile. A script can close its own
+  child tab. Unsolicited popups remain blocked.
+- F12, Ctrl+Shift+I or **Developer tools** opens an inspector below the page.
+  Drag the divider to resize it. **Undock** opens a separate window and **Dock**
+  returns it to the inspected tab. The host's page configuration still applies.
+- Open **Extensions → Browse Chrome Web Store** or navigate to a listing.
+  Use **Add to browser** above the page and review the requested permissions.
+  Opening the manager alone starts no download. Extension compatibility depends
+  on the Qt WebEngine build and supported Chromium APIs.
+
+### Restricted profiles
+
+In a persistent restricted context, **Extensions** offers **Review and trust**
+for enabled local extensions. No extension is selected initially. The native
+prompt shows the context identifier, package identity and permissions.
+Choose **Revoke trust** to disable and unload a package here without changing
+local enablement. Temporary restricted profiles have no grant store.
+
+Hosts must give each distinct authority its own private storage and context ID.
+Dockpipe scopes these by panel, node and pairing fingerprint. The SDK keeps
+approvals in `extension-grants.json` beside the session metadata. Each grant
+covers one installation and a digest of the private copy's file paths and
+contents. On restart the browser rebuilds the copy and drops mismatched grants.
+Local removal or disablement withdraws access through catalog notifications
+with a five-second polling fallback. Replacing a package requires fresh review.
+Each context can retain eight copies of at most 64 MiB each. The host remains
+responsible for routing, network authorization and terminating the context
+when connectivity or authorization is lost.
 
 The installed CMake package pins the exact Qt version used to build the SDK.
 Distribute matching Qt/WebEngine/Chromium runtime components and attribution through

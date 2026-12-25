@@ -1,4 +1,5 @@
 #include "BrowserExtensionStore.h"
+#include "BrowserWidget.h"
 
 #include <QApplication>
 #include <QDir>
@@ -7,9 +8,14 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLockFile>
+#include <QMessageBox>
+#include <QProcess>
+#include <QPushButton>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QWebEngineProfile>
+#include <QWebEngineView>
 #include <functional>
 #include <memory>
 #include <cstdio>
@@ -60,13 +66,94 @@ static bool waitUntil(const std::function<bool()> &predicate)
         } \
     } while (false)
 
+#ifdef DOCKPIPE_EXTENSION_STORE_TEST_AVAILABLE
+static int approveInOneContext(const QString &storage)
+{
+    BrowserSessionOptions restricted;
+    restricted.allowExtensionInstallation = false;
+    restricted.contextId = "first";
+    restricted.persistentStoragePath = storage;
+    BrowserWidget first(restricted);
+    restricted.contextId = "second";
+    restricted.persistentStoragePath = storage + "-other";
+    BrowserWidget second(restricted);
+    BrowserWidget local;
+    CHECK_STORE(first.activeView() && second.activeView() && local.activeView());
+
+    auto *localManager = local.activeView()->page()->profile()->extensionManager();
+    CHECK_STORE(waitUntil([&]() { return fixture(localManager).isEnabled(); }));
+
+    for (auto *browser : {&first, &second}) {
+        auto *profile = browser->activeView()->page()->profile();
+        CHECK_STORE(!BrowserExtensionStore::forProfile(profile));
+        CHECK_STORE(!fixture(profile->extensionManager()).isLoaded());
+    }
+
+    first.findChild<QPushButton *>("browserExtensions")->click();
+    auto *trust = first.findChild<QPushButton *>("browserContextTrust");
+    CHECK_STORE(trust && trust->isEnabled());
+    auto *manager = first.activeView()->page()->profile()->extensionManager();
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        trust->click();
+        auto *prompt = first.findChild<QMessageBox *>();
+        CHECK_STORE(prompt);
+        prompt->button(QMessageBox::Yes)->click();
+        CHECK_STORE(waitUntil([&]() { return fixture(manager).isEnabled(); }));
+        CHECK_STORE(!fixture(second.activeView()->page()->profile()->extensionManager()).isLoaded());
+        if (attempt == 0) {
+            trust->click();
+            CHECK_STORE(waitUntil([&]() { return !fixture(manager).isLoaded(); }));
+            CHECK_STORE(fixture(localManager).isEnabled());
+        }
+    }
+    return 0;
+}
+#endif
+
 int main(int argc, char **argv)
 {
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
     QApplication application(argc, argv);
+#ifdef DOCKPIPE_EXTENSION_STORE_TEST_AVAILABLE
+    if (argc == 4) {
+        QStandardPaths::setTestModeEnabled(true);
+        application.setApplicationName(application.arguments().at(1));
+        if (application.arguments().at(3) == "approve")
+            return approveInOneContext(application.arguments().at(2));
+
+        BrowserSessionOptions options;
+        options.allowExtensionInstallation = false;
+        options.contextId = "first";
+        options.persistentStoragePath = application.arguments().at(2);
+        BrowserWidget browser(options);
+        CHECK_STORE(browser.activeView());
+        auto *manager = browser.activeView()->page()->profile()->extensionManager();
+        if (application.arguments().at(3) == "restored") {
+            CHECK_STORE(waitUntil([&]() { return fixture(manager).isEnabled(); }));
+        } else {
+            const auto grants = options.persistentStoragePath + "/extension-grants.json";
+            QFile file(grants);
+            CHECK_STORE(file.open(QIODevice::ReadOnly));
+            CHECK_STORE(QJsonDocument::fromJson(file.readAll()).object().value("grants").toObject().isEmpty());
+            CHECK_STORE(!fixture(manager).isLoaded());
+        }
+        return 0;
+    }
+#endif
     QTemporaryDir directory;
     CHECK_STORE(directory.isValid());
-    const QString root = directory.filePath("managed");
+    // Give the widget's default store the same disposable catalog as the fixture.
+    QStandardPaths::setTestModeEnabled(true);
+    const QString dataPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    CHECK_STORE(!dataPath.isEmpty());
+    const QDir parent = QFileInfo(dataPath).dir();
+    CHECK_STORE(parent.mkpath("."));
+    QTemporaryDir catalog(parent.filePath("catalog-XXXXXX"));
+    CHECK_STORE(catalog.isValid());
+    application.setApplicationName(QFileInfo(catalog.path()).fileName());
+    const QString root = catalog.filePath("BrowserExtensions");
+    CHECK_STORE(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) == catalog.path());
+
     QString error;
     {
         QWebEngineProfile privateProfile;
@@ -140,6 +227,18 @@ int main(int argc, char **argv)
         }));
     }
     CHECK_STORE(QDir(source).removeRecursively());
+    for (const QString &mode : {QStringLiteral("approve"), QStringLiteral("restored"), QStringLiteral("changed")}) {
+        if (mode == "changed")
+            CHECK_STORE(writeFile(root + "/" + stableId + "/fixture.txt", "changed after approval"));
+
+        QProcess child;
+        child.setProcessChannelMode(QProcess::ForwardedChannels);
+        child.start(application.applicationFilePath(),
+            {application.applicationName(), directory.filePath("context-a"), mode});
+        CHECK_STORE(child.waitForFinished(20000));
+        CHECK_STORE(child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0);
+    }
+
     {
         auto profile = createProfile("second");
         CHECK_STORE(profile);

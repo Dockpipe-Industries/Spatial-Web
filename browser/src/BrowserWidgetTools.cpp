@@ -1,8 +1,9 @@
 #include "BrowserWidget.h"
+#include "BrowserDevToolsPanel.h"
 #include "BrowserAnnotationDialog.h"
 #include "BrowserDownloads.h"
 #include "BrowserExtensionsDialog.h"
-#include "BrowserExtensionPackage.h"
+#include "BrowserContextExtensions.h"
 #include "BrowserRuntime.h"
 #include "BrowserSettingsDialog.h"
 #include "BrowserPreferences.h"
@@ -27,6 +28,7 @@
 #include <QSaveFile>
 #include <QTabBar>
 #include <QStackedWidget>
+#include <QSplitter>
 #include <QVBoxLayout>
 #include <QWebEngineFindTextResult>
 #include <QWebEnginePage>
@@ -139,38 +141,18 @@ void BrowserWidget::showDeveloperTools()
 {
     if (!m_view)
         return;
-    if (auto *existing = m_view->findChild<QDialog *>("browserDevTools", Qt::FindDirectChildrenOnly)) {
+    auto *splitter = qobject_cast<QSplitter *>(m_view->parentWidget()->parentWidget());
+    if (!splitter)
+        return;
+
+    if (auto *existing = splitter->findChild<QDialog *>("browserDevTools", Qt::FindDirectChildrenOnly)) {
         existing->show();
         existing->raise();
         existing->activateWindow();
         return;
     }
-    // One inspector per tab, owned by that tab rather than a default profile or
-    // the application. Tab/profile teardown also destroys its inspector page.
-    auto *dialog = new QDialog(m_view, Qt::Window);
-    dialog->setObjectName("browserDevTools");
-    dialog->setWindowTitle(tr("Developer tools"));
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->resize(1000, 700);
-    auto *layout = new QVBoxLayout(dialog);
-    layout->setContentsMargins(0, 0, 0, 0);
-    auto *tools = new QWebEngineView(dialog);
-    tools->setObjectName("browserDevToolsView");
-    auto *page = new QWebEnginePage(m_view->page()->profile(), tools);
-    if (m_sessionOptions.configurePage)
-        m_sessionOptions.configurePage(page);
-    tools->setPage(page);
-    layout->addWidget(tools);
-    QPointer<QWebEnginePage> inspected(m_view->page());
-    connect(dialog, &QDialog::finished, dialog, [inspected](int) {
-        if (inspected)
-            inspected->setDevToolsPage(nullptr);
-    });
-    connect(inspected, &QObject::destroyed, dialog, [dialog]() { delete dialog; });
-    inspected->setDevToolsPage(page);
-    dialog->show();
-    dialog->raise();
-    dialog->activateWindow();
+
+    new BrowserDevToolsPanel(splitter, m_view->page(), m_sessionOptions.configurePage);
 }
 
 void BrowserWidget::showFind()
@@ -246,21 +228,48 @@ void BrowserWidget::showHistory()
 
 void BrowserWidget::showExtensions()
 {
+    openExtensionsDialog({});
+}
+
+void BrowserWidget::openExtensionsDialog(const QString &requestedId)
+{
     if (!m_sessionOptions.allowExtensionInstallation) {
+#if QT_CONFIG(webengine_extensions)
+        if (auto *context = findChild<BrowserContextExtensions *>()) {
+            context->refresh();
+            context->show();
+            context->raise();
+            context->activateWindow();
+            return;
+        }
+#endif
         showStatus(tr("Extension installation is unavailable in this browser context because its native download network route is not authorized."));
         return;
     }
     if (!m_profile)
         return;
+    for (auto *existing : findChildren<BrowserExtensionsDialog *>()) {
+        if (!existing->isVisible() || existing->property("profile").value<QWebEngineProfile *>() != m_profile)
+            continue;
+
+        existing->raise();
+        existing->activateWindow();
+        if (!requestedId.isEmpty())
+            existing->addWebStoreExtension(requestedId);
+        return;
+    }
+
     auto *dialog = new BrowserExtensionsDialog(m_profile, this);
+    dialog->setProperty("profile", QVariant::fromValue(m_profile));
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     connect(dialog, &BrowserExtensionsDialog::openUrl, this, [this](const QUrl &url) {
         if (BrowserRuntime::allowsNavigation(url, m_profile))
             addTab(url);
     });
     dialog->show();
-    if (m_view && !BrowserExtensionPackage::extensionId(m_view->url().toString()).isEmpty())
-        dialog->addWebStoreExtension(m_view->url().toString());
+
+    if (!requestedId.isEmpty())
+        dialog->addWebStoreExtension(requestedId);
 }
 
 void BrowserWidget::showSettings()

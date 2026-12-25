@@ -39,7 +39,10 @@ struct BrowserSessionOptions {
     // Does not replace the platform roots or encode platform distrust rules.
     QList<QSslCertificate> additionalTrustedCertificates;
     // Disable native extension package networking when the host only authorizes
-    // the renderer's network route. All widget extension dialogs are blocked.
+    // the renderer's network route. Restricted profiles also skip shared
+    // catalog restoration and cannot exchange tabs with unrestricted profiles.
+    // Persistent restricted contexts can approve individual local packages
+    // through the native review dialog. Scope storage to the host identity.
     bool allowExtensionInstallation = true;
     // Called on the GUI thread for every new page, before its first navigation.
     // Captured resources must outlive the widget and any detached tabs.
@@ -104,6 +107,7 @@ private:
     void showHistory();
     void showDeveloperTools();
     void showExtensions();
+    void openExtensionsDialog(const QString &requestedId);
     void showSettings();
     void applyPreferences();
     void cancelPermissionPrompts();

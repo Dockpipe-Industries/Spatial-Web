@@ -39,9 +39,9 @@ set(browser_headers
     BrowserSettingsDialog BrowserExtensionPackage BrowserExtensionCrx BrowserExtensionStore
     BrowserDownloads BrowserAnnotationDialog BrowserExtensionsDialog BrowserHostServices)
 set(browser_sources
-    BrowserWidget.cpp BrowserWidgetTools.cpp BrowserWidgetPermissions.cpp BrowserTabBar.cpp
+    BrowserWidget.cpp BrowserDevToolsPanel.cpp BrowserWidgetTools.cpp BrowserWidgetPermissions.cpp BrowserTabBar.cpp
     BrowserRuntime.cpp BrowserPreferences.cpp BrowserLinkRouter.cpp BrowserSettingsDialog.cpp
-    BrowserExtensionPackage.cpp BrowserExtensionCrx.cpp BrowserExtensionStore.cpp
+    BrowserExtensionPackage.cpp BrowserExtensionCrx.cpp BrowserExtensionStore.cpp BrowserContextExtensions.cpp
     BrowserDownloads.cpp BrowserAnnotationDialog.cpp BrowserExtensionsDialog.cpp BrowserHostServices.cpp)
 list(TRANSFORM browser_sources PREPEND browser/src/)
 set(public_headers)
@@ -98,7 +98,7 @@ if(BUILD_TESTING)
         find_package(Qt6 REQUIRED COMPONENTS Test)
     endif()
     foreach(test IN ITEMS Browser BrowserExtensionCrx BrowserExtensionPackage BrowserExtensionStore BrowserHostServices
-            BrowserSession BrowserSessionNavigation BrowserTrust)
+            BrowserSession BrowserSessionNavigation BrowserTrust BrowserDevTools BrowserPopup)
         add_executable(${test}Test tests/${test}Test.cpp)
         target_link_libraries(${test}Test PRIVATE SpatialWeb::Browser Qt6::Test)
         add_test(NAME ${test} COMMAND ${test}Test)

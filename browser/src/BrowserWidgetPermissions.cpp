@@ -50,7 +50,7 @@ void BrowserWidget::applyPreferences()
     m_showFullUrl = settings.showFullUrl;
     // A changed policy supersedes any unanswered prompt from the old policy.
     cancelPermissionPrompts();
-    for (auto *view : m_pages->findChildren<QWebEngineView *>()) {
+    for (auto *view : m_pages->findChildren<QWebEngineView *>("browserWebView")) {
         view->settings()->setAttribute(QWebEngineSettings::JavascriptEnabled, m_javascript);
         view->settings()->setAttribute(QWebEngineSettings::AutoLoadImages, m_images);
         auto origins = m_permissionOrigins.value(view);
