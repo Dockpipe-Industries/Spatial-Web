@@ -105,7 +105,6 @@ def pack(sdk, output, variant, platform, source_sha, build_directory):
         "file_manifest": {"name": inventory.name, "sha256": digest(inventory)},
         "checks": ["sdk-component-install", "relocated-external-consumer-compile-link", "focused-spatial-tests", "relocated-external-consumer-compile-link-run"]}
     if variant == "projection":
-        from projection_dependencies import read_projection_lock
         metadata["dependencies"], metadata["dependency_lock"] = read_projection_lock()
     (output / ("sdk-release.json" if variant == "projection" else stem + ".release.json")).write_text(json.dumps(metadata, indent=2) + "\n")
 

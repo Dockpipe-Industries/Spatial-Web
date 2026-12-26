@@ -105,6 +105,31 @@ class BrowserAdmissionTests(unittest.TestCase):
             self.assertEqual(command[command.index("--signer-workflow") + 1],
                 REPOSITORY + "/.github/workflows/browser-sdk.yml")
 
+    def test_projection_pack_produces_bound_metadata_after_relocation_proof(self):
+        path = Path(__file__).resolve().parents[1] / "pack-sdk.py"
+        specification = importlib.util.spec_from_file_location("projection_pack", path)
+        module = importlib.util.module_from_spec(specification)
+        specification.loader.exec_module(module)
+        dependencies, identity = projection_lock_fixture()
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            sdk = directory / "sdk"
+            header = sdk / "include/SpatialWeb/Projection/SpatialWebBrowser.h"
+            header.parent.mkdir(parents=True)
+            header.write_text("// Installed projection fixture.\n")
+            output = directory / "output"
+            with patch.object(module, "read_projection_lock", return_value=(dependencies, identity)), \
+                    patch.object(module, "compiler_identity", return_value={"id": "GNU", "version": "11.4.0"}), \
+                    patch.object(module.subprocess, "run") as run:
+                module.pack(sdk, output, "projection", "linux-amd64", "a" * 40, directory / "build")
+            self.assertEqual(run.call_count, 3)
+            metadata = json.loads((output / "sdk-release.json").read_text())
+            self.assertEqual(metadata["dependencies"], dependencies)
+            self.assertEqual(metadata["dependency_lock"], identity)
+            archive = output / metadata["archive"]["name"]
+            self.assertEqual(module.digest(archive), metadata["archive"]["sha256"])
+            self.assertEqual(metadata["checks"][-1], "relocated-external-consumer-compile-link-run")
+
     def test_digest_and_attestation_failure_prevent_extraction(self):
         module = load_script("fetch-candidate-sdk")
         content = io.BytesIO()
