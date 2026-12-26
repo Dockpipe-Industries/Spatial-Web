@@ -7,6 +7,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  attestations: read
 concurrency:
   group: ${{ github.workflow }}-browser-sdk-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
@@ -95,9 +96,11 @@ jobs:
         shell: bash
         run: ${{ matrix.python }} .github/scripts/read-pipebrowser-lock.py "${{ matrix.platform }}"
       - name: Fetch the committed PipeBrowser SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          ${{ matrix.python }} .github/scripts/fetch-candidate-sdk.py "$PIPEBROWSER_URL" "$PIPEBROWSER_SHA256" "$RUNNER_TEMP/pipebrowser"
+          ${{ matrix.python }} .github/scripts/fetch-pipebrowser-sdk.py "${{ matrix.platform }}" "$RUNNER_TEMP/pipebrowser"
           echo "$RUNNER_TEMP/pipebrowser/bin" >> "$GITHUB_PATH"
       - name: Build and test shell against installed PipeBrowser
         shell: bash

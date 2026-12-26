@@ -30,6 +30,11 @@ PipeBrowser native release completes. The browser entry is likewise absent from
 report the missing published identity and skip qualification; release remains
 blocked. Commit the actual archive URL, checksum and owning source revision after
 publication, then qualify the installed consumer matrix before landing this PR.
+The native release tag and platform archive names must match the matrix exactly.
+Projection must bind the same Linux URL, checksum and source as that matrix. Both
+consumer paths verify SHA-256 and GitHub publisher attestation for the exact source,
+`browser-sdk.yml` workflow and `refs/heads/dev` before extraction. Malformed locks
+fail admission; only the deliberately missing browser release is pending.
 Local prefixes establish local compatibility only. No pending identity can be
 published by the Projection release workflow.
 

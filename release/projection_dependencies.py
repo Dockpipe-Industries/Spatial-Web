@@ -5,6 +5,8 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
+from pipebrowser_dependency import read_browser_identity
+
 LOCK_PATH = Path(__file__).resolve().parent / "projection-dependencies.lock.json"
 PRODUCT_REPOSITORIES = {
     "PipeBrowser": "Dockpipe-Industries/dockpipe-packages",
@@ -12,6 +14,10 @@ PRODUCT_REPOSITORIES = {
     "SpatialPipeScene": "Dockpipe-Industries/SpatialPipe",
     "ForgePipe": "Dockpipe-Industries/forgepipe",
 }
+
+
+class PendingPipeBrowser(ValueError):
+    """Only the deliberately absent published browser identity is pending."""
 
 
 def read_projection_lock(path=LOCK_PATH):
@@ -22,9 +28,12 @@ def read_projection_lock(path=LOCK_PATH):
     if lock.get("schema") != 1 or lock.get("qt_version") != "6.10.3" or lock.get("platform") != "linux-amd64":
         raise ValueError("Projection lock must bind the qualified Linux amd64 Qt ABI")
     dependencies = lock.get("dependencies", {})
-    if not isinstance(dependencies, dict) or set(dependencies) != set(PRODUCT_REPOSITORIES):
+    if not isinstance(dependencies, dict) or set(dependencies) not in [set(PRODUCT_REPOSITORIES), set(PRODUCT_REPOSITORIES) - {"PipeBrowser"}]:
         raise ValueError("Projection requires installed PipeBrowser, runtime, scene and engine SDKs")
     for product, repository in PRODUCT_REPOSITORIES.items():
+        if product == "PipeBrowser" and product not in dependencies:
+            continue
+
         entry = dependencies[product]
         if not isinstance(entry, dict):
             raise ValueError(f"{product} release identity is pending: commit its exact published archive and checksum")
@@ -44,5 +53,15 @@ def read_projection_lock(path=LOCK_PATH):
             raise ValueError("Public mirror target must be an exact source revision")
     if dependencies["SpatialPipe"] != dependencies["SpatialPipeScene"]:
         raise ValueError("Runtime and Scene must share the qualified Scene SDK identity")
+    native_path = path.with_name("pipebrowser.lock.json")
+    if "PipeBrowser" not in dependencies:
+        if native_path.exists() or native_path.is_symlink():
+            raise ValueError("Projection must pin the published native browser identity")
+
+        raise PendingPipeBrowser("PipeBrowser native release and Projection browser identity are pending")
+
+    if dependencies["PipeBrowser"] != read_browser_identity("linux-amd64", native_path):
+        raise ValueError("Projection browser URL, checksum and source must equal the native matrix")
+
     identity = {"name": path.name, "sha256": hashlib.sha256(content).hexdigest()}
     return dependencies, identity

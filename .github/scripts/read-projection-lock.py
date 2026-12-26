@@ -8,7 +8,7 @@ from pathlib import Path
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "release"))
-from projection_dependencies import read_projection_lock
+from projection_dependencies import PendingPipeBrowser, read_projection_lock
 
 
 def read_lock(path):
@@ -30,9 +30,7 @@ if __name__ == "__main__":
         if ready:
             try:
                 read_lock(path)
-            except ValueError as error:
-                if "PipeBrowser" in json.loads(path.read_text()).get("dependencies", {}):
-                    raise
+            except PendingPipeBrowser as error:
                 print(f"::notice::{error}")
                 ready = False
         with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:

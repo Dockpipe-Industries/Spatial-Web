@@ -16,6 +16,8 @@ find_package(PipeBrowser 0.2.0 EXACT CONFIG REQUIRED)
 find_package(Qt6 6.10.3 EXACT REQUIRED COMPONENTS Widgets WebEngineWidgets PrintSupport Network)
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/qt-runtime-directory.txt"
     CONTENT "$<TARGET_FILE_DIR:Qt6::Core>")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/pipebrowser-runtime-directory.txt"
+    CONTENT "$<TARGET_FILE_DIR:PipeBrowser::Browser>")
 install(FILES LICENSE NOTICE extraction-provenance.json docs/composition-boundary.md
     DESTINATION ${CMAKE_INSTALL_DATADIR}/SpatialWeb)
 

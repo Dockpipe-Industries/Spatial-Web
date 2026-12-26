@@ -11,3 +11,9 @@ The existing SpatialPipe, Scene and ForgePipe pins remain unchanged. Once admitt
 `candidate.yml` fetches all checksum-pinned binary SDKs and runs the test workflow,
 including installed and relocated consumer proof, before explicit publication.
 No local build constitutes hosted or native interaction qualification.
+
+Browser downloads require SHA-256 and GitHub attestation from the owning
+`browser-sdk.yml` dev publisher at the exact source revision before extraction.
+The native tag and per-platform archive names are exact contracts; Projection
+accepts only the same Linux browser identity. Offline admission and failure tests
+run independently of whether a native release has been published.
