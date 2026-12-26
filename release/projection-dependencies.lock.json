@@ -25,6 +25,13 @@
       "sha256": "1f62113e954737b25f07d4a7c3d6cb52c578fb61b633861ca1ea5e6ae95e96d8",
       "source_repository": "Dockpipe-Industries/forgepipe",
       "source_sha": "49cbfc7dbc37e65854464666245fadbf06732012"
+    },
+    "PipeBrowser": {
+      "version": "0.2.0",
+      "url": "https://github.com/Dockpipe-Industries/dockpipe-packages/releases/download/browser-sdk-0.2.0-staging.541afd3680a5d8facfc6a30fceb26e823ce85564/PipeBrowserSDK-0.2.0-linux-amd64.tar.gz",
+      "sha256": "2340d08e20e6a2fabf0d393cb8c39671f07e87bd26f44c27bb80b40c4cbbc58d",
+      "source_repository": "Dockpipe-Industries/dockpipe-packages",
+      "source_sha": "541afd3680a5d8facfc6a30fceb26e823ce85564"
     }
   }
 }

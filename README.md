@@ -24,19 +24,13 @@ prefix, including after the Spatial-Web SDK is relocated. Legacy
 `SpatialWeb/Browser/...` includes remain part of the PipeBrowser compatibility
 contract; no browser implementation is retained here.
 
-Release gate: `release/pipebrowser.lock.json` is intentionally absent until the
-PipeBrowser native release completes. The browser entry is likewise absent from
-`release/projection-dependencies.lock.json`. Native and Projection CI admission
-report the missing published identity and skip qualification; release remains
-blocked. Commit the actual archive URL, checksum and owning source revision after
-publication, then qualify the installed consumer matrix before landing this PR.
-The native release tag and platform archive names must match the matrix exactly.
-Projection must bind the same Linux URL, checksum and source as that matrix. Both
-consumer paths verify SHA-256 and GitHub publisher attestation for the exact source,
-`browser-sdk.yml` workflow and `refs/heads/dev` before extraction. Malformed locks
-fail admission; only the deliberately missing browser release is pending.
-Local prefixes establish local compatibility only. No pending identity can be
-published by the Projection release workflow.
+`release/pipebrowser.lock.json` binds the published native Browser matrix;
+`release/projection-dependencies.lock.json` binds the same Linux browser identity
+and its spatial dependencies. Missing or malformed locks fail CI admission. The
+native release tag and platform archive names must match the matrix exactly.
+Both consumer paths verify SHA-256 and GitHub publisher attestation for the exact
+source, `browser-sdk.yml` workflow and `refs/heads/dev` before extraction.
+Local prefixes establish local compatibility only.
 
 Native, cross-platform, and hosted qualification remain separate from local
 builds and offscreen tests. The extracted Flatpak Browser producer belongs to

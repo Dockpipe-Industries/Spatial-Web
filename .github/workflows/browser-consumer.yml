@@ -18,22 +18,13 @@ jobs:
     timeout-minutes: 2
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
-      ready: ${{ steps.admission.outputs.ready }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Admit published PipeBrowser identity
-        id: admission
         shell: bash
-        run: |
-          if [[ -f release/pipebrowser.lock.json ]]; then
-            python3 .github/scripts/read-pipebrowser-lock.py linux-amd64
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Native qualification blocked pending the published PipeBrowser SDK lock."
-          fi
+        run: python3 .github/scripts/read-pipebrowser-lock.py linux-amd64
       - name: Select native consumer platforms
         id: select
         shell: bash
@@ -57,7 +48,6 @@ jobs:
 
   build:
     needs: platforms
-    if: needs.platforms.outputs.ready == 'true'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.platforms.outputs.matrix) }}

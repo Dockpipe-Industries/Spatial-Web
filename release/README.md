@@ -4,9 +4,9 @@ Spatial-Web publishes composition/projection artifacts only. Browser native and
 Flatpak artifact producers live in PipeBrowser.
 
 Projection admission requires the exact published PipeBrowser 0.2.0 identity in
-`projection-dependencies.lock.json`. Its missing browser entry intentionally blocks
-release. `pipebrowser.lock.json` is absent until native SDK publication succeeds;
-the consumer matrix reports that gate and skips native qualification.
+`projection-dependencies.lock.json` to match the Linux archive in the complete
+native `pipebrowser.lock.json` matrix. Missing or malformed pins fail admission;
+qualification cannot report success by skipping an absent release identity.
 The existing SpatialPipe, Scene and ForgePipe pins remain unchanged. Once admitted,
 `candidate.yml` fetches all checksum-pinned binary SDKs and runs the test workflow,
 including installed and relocated consumer proof, before explicit publication.

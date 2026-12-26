@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from pipebrowser_dependency import PLATFORMS, REPOSITORY, read_browser_identity
-from projection_dependencies import PendingPipeBrowser, read_projection_lock
+from projection_dependencies import read_projection_lock
 from test_publish_sdk import projection_lock_fixture
 
 
@@ -81,20 +81,19 @@ class BrowserAdmissionTests(unittest.TestCase):
                 with self.subTest(field=field), self.assertRaises(ValueError):
                     read_projection_lock(path)
 
-    def test_pending_browser_does_not_hide_malformed_projection(self):
+    def test_missing_browser_and_malformed_projection_fail_admission(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "projection-dependencies.lock.json"
             dependencies, _ = projection_lock_fixture()
             del dependencies["PipeBrowser"]
             lock = {"schema": 1, "qt_version": "6.10.3", "platform": "linux-amd64", "dependencies": dependencies}
             path.write_text(json.dumps(lock))
-            with self.assertRaises(PendingPipeBrowser):
+            with self.assertRaises(ValueError):
                 read_projection_lock(path)
             lock["dependencies"]["ForgePipe"]["sha256"] = "invalid"
             path.write_text(json.dumps(lock))
             with self.assertRaises(ValueError) as caught:
                 read_projection_lock(path)
-            self.assertNotIsInstance(caught.exception, PendingPipeBrowser)
 
     def test_attestation_requires_exact_publisher_and_source(self):
         module = load_script("fetch-pipebrowser-sdk")

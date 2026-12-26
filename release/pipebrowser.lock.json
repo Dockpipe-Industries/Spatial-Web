@@ -1,0 +1,120 @@
+{
+  "schema": 1,
+  "product": "PipeBrowserSDK",
+  "version": "0.2.0",
+  "source_repository": "Dockpipe-Industries/dockpipe-packages",
+  "source_sha": "541afd3680a5d8facfc6a30fceb26e823ce85564",
+  "release": {
+    "repository": "Dockpipe-Industries/dockpipe-packages",
+    "tag": "browser-sdk-0.2.0-staging.541afd3680a5d8facfc6a30fceb26e823ce85564"
+  },
+  "qt_version": "6.10.3",
+  "platforms": {
+    "darwin-amd64": {
+      "artifact": {
+        "name": "PipeBrowserSDK-0.2.0-darwin-amd64.tar.gz",
+        "size_bytes": 745155,
+        "sha256": "49a96fc85db9edbec1db6c3f1c2f015a80b1b478d45826de0bba963b671548f8"
+      },
+      "metadata": {
+        "name": "PipeBrowserSDK-0.2.0-darwin-amd64.release.json",
+        "size_bytes": 986,
+        "sha256": "fd389c1153636e329d18e285cc8b57be6634a093b10a4f785665bc8f24ee29cf"
+      },
+      "file_manifest": {
+        "name": "PipeBrowserSDK-0.2.0-darwin-amd64.files.json",
+        "size_bytes": 5344,
+        "sha256": "b2cf945e3a6acc6db4236078e51ec3a7df4e69fb7b115847142d759f14e768f2"
+      },
+      "compiler": {
+        "id": "AppleClang",
+        "version": "21.0.0.21000101"
+      }
+    },
+    "darwin-arm64": {
+      "artifact": {
+        "name": "PipeBrowserSDK-0.2.0-darwin-arm64.tar.gz",
+        "size_bytes": 723497,
+        "sha256": "b7dfa4d3be1583bac66d0d4031af6f2b53c370711ef805c8a582ee5be6d53840"
+      },
+      "metadata": {
+        "name": "PipeBrowserSDK-0.2.0-darwin-arm64.release.json",
+        "size_bytes": 986,
+        "sha256": "a3a956ddc4fc5cc07b54c667dbede06ca2bca1bed1e560c9053ea67d90ad2b0e"
+      },
+      "file_manifest": {
+        "name": "PipeBrowserSDK-0.2.0-darwin-arm64.files.json",
+        "size_bytes": 5344,
+        "sha256": "a1b7b9296c641b5011850329162f80d902f52a7da03c4dd42f3bfbc14c4c0551"
+      },
+      "compiler": {
+        "id": "AppleClang",
+        "version": "21.0.0.21000101"
+      }
+    },
+    "linux-amd64": {
+      "artifact": {
+        "name": "PipeBrowserSDK-0.2.0-linux-amd64.tar.gz",
+        "size_bytes": 987287,
+        "sha256": "2340d08e20e6a2fabf0d393cb8c39671f07e87bd26f44c27bb80b40c4cbbc58d"
+      },
+      "metadata": {
+        "name": "PipeBrowserSDK-0.2.0-linux-amd64.release.json",
+        "size_bytes": 967,
+        "sha256": "2cac88a7928ff4a1288d6c5a1f9b35a7a7c459e02f8158e1588124f9835df674"
+      },
+      "file_manifest": {
+        "name": "PipeBrowserSDK-0.2.0-linux-amd64.files.json",
+        "size_bytes": 5335,
+        "sha256": "c569c9fc3c7b17e3b29e72abcf47f5bcd335aeaf9ce6d7e8d3a8286dde81c7ce"
+      },
+      "compiler": {
+        "id": "GNU",
+        "version": "11.4.0"
+      }
+    },
+    "linux-arm64": {
+      "artifact": {
+        "name": "PipeBrowserSDK-0.2.0-linux-arm64.tar.gz",
+        "size_bytes": 948960,
+        "sha256": "3867c618d7f19408bc1ad8f857391ea6d36eba51111b233e40450280624dfecb"
+      },
+      "metadata": {
+        "name": "PipeBrowserSDK-0.2.0-linux-arm64.release.json",
+        "size_bytes": 967,
+        "sha256": "be4f7a483a28e0eea453513bc25f92314fad5cb729525e339bf462f752878c01"
+      },
+      "file_manifest": {
+        "name": "PipeBrowserSDK-0.2.0-linux-arm64.files.json",
+        "size_bytes": 5335,
+        "sha256": "ce4b7c00d467018fb9aa828218e339e7d28a51ca6b2666ed30ffefdc922ff6e0"
+      },
+      "compiler": {
+        "id": "GNU",
+        "version": "13.3.0"
+      }
+    },
+    "windows-amd64": {
+      "artifact": {
+        "name": "PipeBrowserSDK-0.2.0-windows-amd64.tar.gz",
+        "size_bytes": 261104,
+        "sha256": "148ec06bef49cb297b5da8842727492251ddb617d0a7681d5661c65e6ce1c5bc"
+      },
+      "metadata": {
+        "name": "PipeBrowserSDK-0.2.0-windows-amd64.release.json",
+        "size_bytes": 1032,
+        "sha256": "3e485eb5311480517900be780baa12c9816f3d865ef4aeb0ab8923d9132cbe7e"
+      },
+      "file_manifest": {
+        "name": "PipeBrowserSDK-0.2.0-windows-amd64.files.json",
+        "size_bytes": 5310,
+        "sha256": "27d7e9deba1242c4ebcee71b4d4c73ff37200569b5b7e644670a0d8927d6b2ee"
+      },
+      "compiler": {
+        "id": "MSVC",
+        "version": "19.52.37032.0"
+      },
+      "msvc_runtime": "dynamic-release-/MD"
+    }
+  }
+}
