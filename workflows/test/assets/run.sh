@@ -15,7 +15,7 @@ cmake -S "$source_dir" -B native -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release -
 cmake --build native --config Release --parallel 2
 ctest --test-dir native -C Release --output-on-failure
 cmake --install native --config Release --prefix "$PWD/sdk"
-cmake -S "$source_dir/tests/consumer" -B consumer -DCMAKE_PREFIX_PATH="$PWD/sdk" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL \
+cmake -S "$source_dir/tests/consumer" -B consumer -DCMAKE_PREFIX_PATH="$PWD/sdk${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL \
   -DSPATIAL_WEB_TEST_COMPOSITION="$composition" -DSPATIAL_WEB_TEST_PROJECTION="$projection"
 cmake --build consumer --config Release --parallel 2
 qt_runtime="$(cat native/qt-runtime-directory.txt)"
@@ -37,6 +37,7 @@ case "$(uname -s)" in
     exit 1
     ;;
 esac
+
 
 if [[ -n "${SPATIAL_WEB_CANDIDATE_OUTPUT:-}" ]]; then
   "${SPATIAL_WEB_PYTHON:-python3}" "$source_dir/release/pack-sdk.py" --sdk "$PWD/sdk" \

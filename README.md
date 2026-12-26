@@ -1,40 +1,40 @@
 # Spatial-Web
 
-Spatial-Web owns a reusable ordinary browser, a separate spatial content discovery
-and composition SDK, and the standalone ordinary browser shell.
+Spatial-Web owns spatial content discovery, composition, projection, and the
+standalone Spatial Browser shell. The ordinary browser implementation lives in
+PipeBrowser and is consumed only as an installed binary SDK.
 
-- `SpatialWebBrowser` 0.2.0: installed CMake target `SpatialWeb::Browser`.
-- `SpatialWebComposition` 0.1.0: installed CMake target `SpatialWeb::Composition`.
-- `SpatialWebProjection` 0.1.0: installed CMake target `SpatialWeb::Projection`.
-- `spatial-web`: ordinary and spatial browser shell using the shared components.
+- Required: PipeBrowser 0.2.0, CMake package `PipeBrowser`, target `PipeBrowser::Browser`.
+- `SpatialWebComposition` 0.1.0 exports `SpatialWeb::Composition`.
+- `SpatialWebProjection` 0.1.0 exports `SpatialWeb::Projection`.
+- `spatial-web` builds the ordinary and spatial browser shell.
 
-Build through `workflows/build/config.yml` and test through
-`workflows/test/config.yml` using the pinned Dockpipe CLI. Supply the retained Qt
-6.10.3 and released SpatialPipe/SpatialPipeScene/ForgePipe prefixes through CMAKE_PREFIX_PATH.
-For an ordinary-browser-only build, configure with
-`-DSPATIAL_WEB_BUILD_COMPOSITION=OFF`; no spatial SDK is needed.
+Supply the installed PipeBrowser and Qt 6.10.3 prefixes through `CMAKE_PREFIX_PATH`.
+Composition additionally requires SpatialPipe 0.1.0; projection requires
+SpatialPipeScene 0.1.0 and its ForgePipe dependency. Use the retained pinned
+Dockpipe CLI with `--workflow-file workflows/build/config.yml` or
+`--workflow-file workflows/test/config.yml`. An ordinary shell build sets
+`-DSPATIAL_WEB_BUILD_COMPOSITION=OFF -DSPATIAL_WEB_BUILD_PROJECTION=OFF`.
+`SPATIAL_WEB_VARIANT=browser` selects this shell-only workflow test mode; Browser
+unit tests and Browser SDK publication belong to PipeBrowser.
 
-See [composition boundaries](docs/composition-boundary.md),
-[browser extraction](docs/browser-extraction.md), LICENSE and NOTICE.
-Local candidate artifacts are not a hosted release or native interaction proof.
+The composition and projection SDKs remain independently installable CMake
+packages. Their installed consumer proof resolves PipeBrowser from the installed
+prefix, including after the Spatial-Web SDK is relocated. Legacy
+`SpatialWeb/Browser/...` includes remain part of the PipeBrowser compatibility
+contract; no browser implementation is retained here.
 
-The separate `flatpak-kde-6.10` Browser ABI profile exports
-`SpatialWebFlatpakBrowser` 0.2.0 and the same `SpatialWeb::Browser` target. It binds the
-official KDE Core/Gui/Widgets/Network/PrintSupport 6.10.3 distribution and BaseApp
-WebEngineCore/WebEngineWidgets 6.10.2, GNU 15.2.0, and the three immutable OSTree
-commits in `release/flatpak-stack.lock.json`. It cannot substitute for the five
-native Qt 6.10.3 SDKs. Configure it explicitly with
-`-DSPATIAL_WEB_ABI_PROFILE=flatpak-kde-6.10`; composition and projection are excluded.
+Release gate: `release/pipebrowser.lock.json` is intentionally absent until the
+PipeBrowser native release completes. The browser entry is likewise absent from
+`release/projection-dependencies.lock.json`. Native and Projection CI admission
+report the missing published identity and skip qualification; release remains
+blocked. Commit the actual archive URL, checksum and owning source revision after
+publication, then qualify the installed consumer matrix before landing this PR.
+Local prefixes establish local compatibility only. No pending identity can be
+published by the Projection release workflow.
 
-`workflows/sdk.flatpak/config.yml` builds in this retained stack, installs and
-relocates the standalone SDK, then exports and installs a private proof app. Its
-native X11 check loads real local HTTP content and evaluates DOM JavaScript with
-the default Chromium sandbox. Only build-container tests disable the inner sandbox.
-The SDK archive contains Spatial-Web headers and library, without Qt or Flatpak
-runtimes. `flatpak-browser-sdk.yml` attests all three platform-prefixed assets;
-publication is an explicit dispatch from accepted `dev`, never a pull request.
-Local proof receipts cannot pass the immutable candidate publisher.
-
-The isolated runtime qualification additionally pins a Mesa software driver in
-`release/flatpak-proof-driver.lock.json` and records the actual llvmpipe renderer.
-This is a reproducible test input, separate from the SDK Qt/C++ ABI contract.
+Native, cross-platform, and hosted qualification remain separate from local
+builds and offscreen tests. The extracted Flatpak Browser producer belongs to
+PipeBrowser and is not a substitute for this native Qt 6.10.3 consumer contract.
+See [composition boundaries](docs/composition-boundary.md), LICENSE, NOTICE, and
+retained extraction provenance.

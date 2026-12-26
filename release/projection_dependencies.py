@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 LOCK_PATH = Path(__file__).resolve().parent / "projection-dependencies.lock.json"
 PRODUCT_REPOSITORIES = {
+    "PipeBrowser": "Dockpipe-Industries/dockpipe-packages",
     "SpatialPipe": "Dockpipe-Industries/SpatialPipe",
     "SpatialPipeScene": "Dockpipe-Industries/SpatialPipe",
     "ForgePipe": "Dockpipe-Industries/forgepipe",
@@ -22,14 +23,14 @@ def read_projection_lock(path=LOCK_PATH):
         raise ValueError("Projection lock must bind the qualified Linux amd64 Qt ABI")
     dependencies = lock.get("dependencies", {})
     if not isinstance(dependencies, dict) or set(dependencies) != set(PRODUCT_REPOSITORIES):
-        raise ValueError("Projection requires exactly the installed runtime, scene and engine SDKs")
+        raise ValueError("Projection requires installed PipeBrowser, runtime, scene and engine SDKs")
     for product, repository in PRODUCT_REPOSITORIES.items():
         entry = dependencies[product]
         if not isinstance(entry, dict):
-            raise ValueError("Projection dependency identity must be an object")
+            raise ValueError(f"{product} release identity is pending: commit its exact published archive and checksum")
         url = urlsplit(entry.get("url", ""))
-        if (entry.get("version") != "0.1.0" or url.scheme != "https" or url.netloc != "github.com"
-                or not url.path.startswith("/Dockpipe-Industries/dockpipe/releases/download/")
+        if (entry.get("version") != ("0.2.0" if product == "PipeBrowser" else "0.1.0") or url.scheme != "https" or url.netloc != "github.com"
+                or not url.path.startswith(("/Dockpipe-Industries/dockpipe-packages/releases/download/" if product == "PipeBrowser" else "/Dockpipe-Industries/dockpipe/releases/download/"))
                 or url.query or url.fragment or url.username or url.password
                 or not re.fullmatch(r"[0-9a-f]{64}", entry.get("sha256", ""))
                 or entry.get("source_repository") != repository

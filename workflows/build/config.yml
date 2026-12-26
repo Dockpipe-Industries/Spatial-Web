@@ -1,5 +1,5 @@
 name: build
-description: Build and install the independent Spatial-Web ordinary browser SDK
+description: Build the Spatial-Web shell and installed composition and projection SDKs
 docker_preflight: false
 steps:
   - id: sdk

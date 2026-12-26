@@ -1,5 +1,5 @@
 name: test
-description: Verify browser library behavior and an independent installed SDK consumer
+description: Verify spatial composition, projection and an independent installed SDK consumer
 docker_preflight: false
 steps:
   - id: browser

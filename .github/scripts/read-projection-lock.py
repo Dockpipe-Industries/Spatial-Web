@@ -14,7 +14,7 @@ from projection_dependencies import read_projection_lock
 def read_lock(path):
     dependencies, _ = read_projection_lock(path)
     environment = {}
-    for product, prefix in [("SpatialPipe", "SPATIALPIPE"), ("SpatialPipeScene", "SCENE"), ("ForgePipe", "FORGEPIPE")]:
+    for product, prefix in [("PipeBrowser", "PIPEBROWSER"), ("SpatialPipe", "SPATIALPIPE"), ("SpatialPipeScene", "SCENE"), ("ForgePipe", "FORGEPIPE")]:
         environment[prefix + "_URL"] = dependencies[product]["url"]
         environment[prefix + "_SHA256"] = dependencies[product]["sha256"]
     return environment
@@ -28,13 +28,19 @@ if __name__ == "__main__":
     if arguments.check:
         ready = path.is_file()
         if ready:
-            read_lock(path)
+            try:
+                read_lock(path)
+            except ValueError as error:
+                if "PipeBrowser" in json.loads(path.read_text()).get("dependencies", {}):
+                    raise
+                print(f"::notice::{error}")
+                ready = False
         with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
             output.write("ready=" + ("true" if ready else "false") + "\n")
         if not ready:
             print("::notice::Projection qualification skipped: exact public dependency lock is pending a separate approved PR.")
             with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as summary:
-                summary.write("Projection qualification and publication are **skipped, pending the committed public dependency lock**. Browser SDK matrix remains independent.\n")
+                summary.write("Projection qualification and publication are **skipped, pending the committed public dependency lock**. PipeBrowser SDK release pin is required.\n")
     else:
         environment = read_lock(path)
         with Path(os.environ["GITHUB_ENV"]).open("a") as output:

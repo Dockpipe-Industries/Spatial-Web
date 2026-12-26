@@ -11,11 +11,11 @@ from unittest.mock import patch
 
 def projection_lock_fixture():
     dependencies = {}
-    for product, repository in [("SpatialPipe", "SpatialPipe"), ("SpatialPipeScene", "SpatialPipe"), ("ForgePipe", "forgepipe")]:
+    for product, repository in [("PipeBrowser", "dockpipe-packages"), ("SpatialPipe", "SpatialPipe"), ("SpatialPipeScene", "SpatialPipe"), ("ForgePipe", "forgepipe")]:
         source_sha = "a" * 40 if product != "ForgePipe" else "b" * 40
         dependencies[product] = {
-            "version": "0.1.0",
-            "url": "https://github.com/Dockpipe-Industries/dockpipe/releases/download/sdk-" + source_sha + "/sdk.tar.gz",
+            "version": "0.2.0" if product == "PipeBrowser" else "0.1.0",
+            "url": "https://github.com/Dockpipe-Industries/" + ("dockpipe-packages" if product == "PipeBrowser" else "dockpipe") + "/releases/download/sdk-" + source_sha + "/sdk.tar.gz",
             "sha256": "c" * 64,
             "source_repository": "Dockpipe-Industries/" + repository,
             "source_sha": source_sha,
@@ -45,7 +45,7 @@ class CandidatePublisherTests(unittest.TestCase):
             inventory.write_text('{"schema":1,"files":[]}')
             metadata = {
                 "schema": 1,
-                "product": "SpatialWebProjectionSDK" if len(module.PLATFORMS) == 1 else "SpatialWebBrowserSDK",
+                "product": "SpatialWebProjectionSDK",
                 "version": "0.1.0" if len(module.PLATFORMS) == 1 else "0.2.0",
                 "platform": platform,
                 "qt_version": "6.10.3",
@@ -58,14 +58,14 @@ class CandidatePublisherTests(unittest.TestCase):
                 "msvc_runtime": "dynamic-release-/MD" if platform == "windows-amd64" else None,
                 "archive": {"name": archive.name, "size_bytes": archive.stat().st_size, "sha256": module.digest(archive)},
                 "file_manifest": {"name": inventory.name, "sha256": module.digest(inventory)},
-                "checks": ["sdk-component-install", "focused-browser-tests", "relocated-external-consumer-compile-link-run"],
+                "checks": ["sdk-component-install", "focused-spatial-tests", "relocated-external-consumer-compile-link-run"],
             }
             if len(module.PLATFORMS) == 1:
                 metadata["dependencies"], metadata["dependency_lock"] = module.read_projection_lock()
             (directory / ("sdk-release.json" if len(module.PLATFORMS) == 1 else stem + ".release.json")).write_text(json.dumps(metadata))
 
     def test_complete_binary_matrix_and_projection_acceptance(self):
-        for variant in ["browser", "projection"]:
+        for variant in ["projection"]:
             module = load_publisher(variant)
             with tempfile.TemporaryDirectory() as temporary:
                 directory = Path(temporary)
@@ -114,36 +114,8 @@ class CandidatePublisherTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     read_projection_lock(path)
 
-    def test_missing_platform_and_static_windows_runtime_rejected(self):
-        module = load_publisher("browser")
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary)
-            self.fixture(module, directory)
-            receipt = directory / (module.STEMS["windows-amd64"] + ".release.json")
-            metadata = json.loads(receipt.read_text())
-            metadata["msvc_runtime"] = "static-/MT"
-            receipt.write_text(json.dumps(metadata))
-            with self.assertRaises(ValueError):
-                module.validate(directory, self.source_sha)
-            receipt.unlink()
-            with self.assertRaises(ValueError):
-                module.validate(directory, self.source_sha)
-
-    def test_browser_rejects_previous_abi_receipt(self):
-        module = load_publisher("browser")
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary)
-            self.fixture(module, directory)
-            self.assertIn("SpatialWebBrowserSDK-0.2.0-linux-amd64.tar.gz", module.ASSETS)
-            receipt = directory / "SpatialWebBrowserSDK-0.2.0-linux-amd64.release.json"
-            metadata = json.loads(receipt.read_text())
-            metadata["version"] = "0.1.0"
-            receipt.write_text(json.dumps(metadata))
-            with self.assertRaises(ValueError):
-                module.validate(directory, self.source_sha)
-
     def test_existing_assets_and_tag_never_replaced(self):
-        module = load_publisher("browser")
+        module = load_publisher("projection")
         assets = {"sdk.tar.gz": {"size": 3, "digest": "sha256:" + "a" * 64}}
         release = {"tag_name": "candidate", "target_commitish": self.source_sha,
             "prerelease": True, "assets": [{"name": "sdk.tar.gz", "size": 4, "digest": "sha256:" + "b" * 64}]}
@@ -153,7 +125,7 @@ class CandidatePublisherTests(unittest.TestCase):
             module.verify_tag({"target": {"__typename": "Commit", "oid": "b" * 40}}, self.source_sha)
 
     def test_wrong_dispatch_has_no_network_or_mutation(self):
-        module = load_publisher("browser")
+        module = load_publisher("projection")
         with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "pull_request"}, clear=True), patch.object(module, "run") as run:
             with self.assertRaises(ValueError):
                 module.publish(Path("unused"))
