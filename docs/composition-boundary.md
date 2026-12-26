@@ -1,6 +1,6 @@
 # Browser, content and projection SDKs
 
-SpatialWebBrowser 0.2.0 exports `SpatialWeb::Browser`, an ordinary browser library
+PipeBrowser 0.2.0 exports `PipeBrowser::Browser`, the installed ordinary browser library
 with Qt 6.10.3 as its only external SDK. Set `SPATIAL_WEB_BUILD_COMPOSITION=OFF`
 (and leave Projection disabled) to build and install it and the ordinary browser
 shell without ForgePipe or SpatialPipe. BrowserWidget retains isolated profiles,

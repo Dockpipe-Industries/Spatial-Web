@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Validate offline release admission and publication guards
+        run: python3 -B -m unittest discover -s release/tests -v
       - name: Bootstrap pinned DockPipe
         run: bash .github/scripts/bootstrap-dockpipe.sh
       - name: Validate repository

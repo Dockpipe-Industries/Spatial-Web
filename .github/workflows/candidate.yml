@@ -10,6 +10,7 @@ on:
         default: false
 permissions:
   contents: read
+  attestations: read
 concurrency:
   group: ${{ github.workflow }}-candidate-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
@@ -46,14 +47,17 @@ jobs:
       - name: Read admitted exact public dependency lock
         run: python3 .github/scripts/read-projection-lock.py
       - name: Fetch checksum-pinned compatible SDKs
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           python3 -m venv "$RUNNER_TEMP/aqt"
           "$RUNNER_TEMP/aqt/bin/python" -m pip install --disable-pip-version-check aqtinstall==3.3.0
           "$RUNNER_TEMP/aqt/bin/python" -m aqt install-qt linux desktop 6.10.3 linux_gcc_64 --outputdir "$RUNNER_TEMP/Qt" --modules qtwebengine qtwebchannel qtpositioning qtimageformats
+          python3 .github/scripts/fetch-pipebrowser-sdk.py linux-amd64 "$RUNNER_TEMP/sdk/pipebrowser"
           python3 .github/scripts/fetch-candidate-sdk.py "$SPATIALPIPE_URL" "$SPATIALPIPE_SHA256" "$RUNNER_TEMP/sdk/spatialpipe"
           python3 .github/scripts/fetch-candidate-sdk.py "$FORGEPIPE_URL" "$FORGEPIPE_SHA256" "$RUNNER_TEMP/sdk/forgepipe"
           python3 .github/scripts/fetch-candidate-sdk.py "$SCENE_URL" "$SCENE_SHA256" "$RUNNER_TEMP/sdk/scene"
-          echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/Qt/6.10.3/gcc_64:$RUNNER_TEMP/sdk/spatialpipe:$RUNNER_TEMP/sdk/forgepipe/ForgePipe-SDK-0.1.0-Linux:$RUNNER_TEMP/sdk/scene" >> "$GITHUB_ENV"
+          echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/sdk/pipebrowser:$RUNNER_TEMP/Qt/6.10.3/gcc_64:$RUNNER_TEMP/sdk/spatialpipe:$RUNNER_TEMP/sdk/forgepipe/ForgePipe-SDK-0.1.0-Linux:$RUNNER_TEMP/sdk/scene" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=$RUNNER_TEMP/Qt/6.10.3/gcc_64/lib" >> "$GITHUB_ENV"
       - name: Validate repository workflows
         run: dockpipe --workflow-file workflows/check/config.yml

@@ -1,4 +1,5 @@
 #include <SpatialWeb/Browser/BrowserHostServices.h>
+#include <SpatialWeb/Browser/BrowserExtensionStore.h>
 #include <SpatialWeb/Browser/BrowserRuntime.h>
 #include <SpatialWeb/Browser/BrowserWidget.h>
 
@@ -45,7 +46,10 @@ int main(int argc, char **argv)
         isolatedOptions.persistentStoragePath = arguments.at(2);
         isolatedOptions.allowExtensionInstallation = false;
         BrowserWidget isolated(isolatedOptions);
-        return isolated.activeView() && isolated.sessionError().isEmpty() && isolated.saveSession() ? 0 : 11;
+        if (!isolated.activeView() || BrowserExtensionStore::forProfile(isolated.activeView()->page()->profile()))
+            return 12;
+
+        return isolated.sessionError().isEmpty() && isolated.saveSession() ? 0 : 11;
     }
 #ifdef SPATIAL_WEB_TEST_COMPOSITION
     SpatialWebDocument document;

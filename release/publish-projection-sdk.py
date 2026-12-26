@@ -83,7 +83,7 @@ def validate(directory, source_sha):
         if (inventory.get("name") != inventory_name
                 or "sha256:" + inventory.get("sha256", "") != assets[inventory_name]["digest"]):
             raise ValueError("SDK inventory differs from its qualification receipt")
-        checks = {"sdk-component-install", "focused-browser-tests", "relocated-external-consumer-compile-link-run"}
+        checks = {"sdk-component-install", "focused-spatial-tests", "relocated-external-consumer-compile-link-run"}
         if not checks.issubset(metadata.get("checks", [])):
             raise ValueError("SDK install, focused tests and relocated external consumer proof are required")
         if platform == "windows-amd64" and metadata.get("msvc_runtime") != "dynamic-release-/MD":

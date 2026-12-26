@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the exact committed native CLI pin for the Browser-only SDK producer."""
+"""Install the exact committed native CLI pin for the cross-platform consumer matrix."""
 import hashlib
 import importlib.util
 import json
@@ -43,7 +43,7 @@ def bootstrap():
                 while chunk := source.read(1 << 20):
                     output.write(chunk)
     else:
-        specification = importlib.util.spec_from_file_location("locked_cli", root / ".github/scripts/bootstrap-dockpipe.py")
+        specification = importlib.util.spec_from_file_location("locked_cli", root / ".github/scripts/cli_archive.py")
         module = importlib.util.module_from_spec(specification)
         specification.loader.exec_module(module)
         module.extract_executable(archive, executable)

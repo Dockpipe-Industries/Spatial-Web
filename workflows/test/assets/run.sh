@@ -19,24 +19,29 @@ cmake -S "$source_dir/tests/consumer" -B consumer -DCMAKE_PREFIX_PATH="$PWD/sdk"
   -DSPATIAL_WEB_TEST_COMPOSITION="$composition" -DSPATIAL_WEB_TEST_PROJECTION="$projection"
 cmake --build consumer --config Release --parallel 2
 qt_runtime="$(cat native/qt-runtime-directory.txt)"
+browser_runtime="$(cat native/pipebrowser-runtime-directory.txt)"
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
 export QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu
 case "$(uname -s)" in
   Linux*)
-    LD_LIBRARY_PATH="$qt_runtime${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./consumer/spatial-web-consumer
+    LD_LIBRARY_PATH="$browser_runtime:$qt_runtime${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./consumer/spatial-web-consumer
     ;;
   Darwin*)
     qt_frameworks="$(cd "$qt_runtime/../../.." && pwd)"
-    DYLD_FRAMEWORK_PATH="$qt_frameworks${DYLD_FRAMEWORK_PATH:+:$DYLD_FRAMEWORK_PATH}" ./consumer/spatial-web-consumer
+    DYLD_LIBRARY_PATH="$browser_runtime${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
+      DYLD_FRAMEWORK_PATH="$qt_frameworks${DYLD_FRAMEWORK_PATH:+:$DYLD_FRAMEWORK_PATH}" ./consumer/spatial-web-consumer
     ;;
   MINGW*|MSYS*)
-    PATH="$PWD/sdk/bin:$qt_runtime:$PATH" ./consumer/Release/spatial-web-consumer.exe
+    browser_runtime="$(cygpath -u "$browser_runtime")"
+    qt_runtime="$(cygpath -u "$qt_runtime")"
+    PATH="$browser_runtime:$PWD/sdk/bin:$qt_runtime:$PATH" ./consumer/Release/spatial-web-consumer.exe
     ;;
   *)
     echo 'Installed SDK proof requires Linux, macOS or Windows.' >&2
     exit 1
     ;;
 esac
+
 
 if [[ -n "${SPATIAL_WEB_CANDIDATE_OUTPUT:-}" ]]; then
   "${SPATIAL_WEB_PYTHON:-python3}" "$source_dir/release/pack-sdk.py" --sdk "$PWD/sdk" \

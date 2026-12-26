@@ -1,17 +1,13 @@
-name: Browser SDK binary candidate matrix
+name: PipeBrowser installed consumer matrix
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened]
   push:
     branches: [staging, master]
   workflow_dispatch:
-    inputs:
-      publish:
-        description: Publish this complete qualified matrix as an immutable prerelease candidate
-        type: boolean
-        default: false
 permissions:
   contents: read
+  attestations: read
 concurrency:
   group: ${{ github.workflow }}-browser-sdk-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
@@ -23,15 +19,20 @@ jobs:
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
     steps:
-      - name: Select native SDK platforms
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Admit published PipeBrowser identity
+        shell: bash
+        run: python3 .github/scripts/read-pipebrowser-lock.py linux-amd64
+      - name: Select native consumer platforms
         id: select
         shell: bash
         env:
-          # Publishing from dev produces a complete staging candidate.
+          # Preserve the additional Intel macOS gate for staging and master.
           INCLUDE_INTEL: >-
             ${{ github.base_ref == 'staging' || github.base_ref == 'master' ||
-            github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/master' ||
-            (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && inputs.publish) }}
+            github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/master' }}
         run: |
           set -euo pipefail
           matrix=$(jq -cn '
@@ -78,49 +79,25 @@ jobs:
           echo "CMAKE_PREFIX_PATH=$qt_root" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=$qt_root/lib" >> "$GITHUB_ENV"
           echo "DYLD_FRAMEWORK_PATH=$qt_root/lib" >> "$GITHUB_ENV"
-      - name: Validate publication guards
+      - name: Verify Projection publication guards
         shell: bash
         run: ${{ matrix.python }} -B -m unittest discover -s release/tests -v
-      - name: Build, test, install and qualify the relocated Browser-only binary SDK
+      - name: Read the committed PipeBrowser SDK identity
+        shell: bash
+        run: ${{ matrix.python }} .github/scripts/read-pipebrowser-lock.py "${{ matrix.platform }}"
+      - name: Fetch the committed PipeBrowser SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          ${{ matrix.python }} .github/scripts/fetch-pipebrowser-sdk.py "${{ matrix.platform }}" "$RUNNER_TEMP/pipebrowser"
+          echo "$RUNNER_TEMP/pipebrowser/bin" >> "$GITHUB_PATH"
+      - name: Build and test shell against installed PipeBrowser
         shell: bash
         env:
           SPATIAL_WEB_VARIANT: browser
           SPATIAL_WEB_PLATFORM: ${{ matrix.platform }}
           SPATIAL_WEB_PYTHON: ${{ matrix.python }}
-          SPATIAL_WEB_CANDIDATE_OUTPUT: ${{ runner.temp }}/browser-sdk
         run: |
           dockpipe --workflow-file workflows/check/config.yml
           dockpipe --workflow-file workflows/test/config.yml
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: browser-sdk-${{ matrix.platform }}
-          path: ${{ runner.temp }}/browser-sdk/
-          if-no-files-found: error
-          retention-days: 7
-  publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/dev'
-    needs: build
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: browser-sdk-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/browser-sdk
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            ${{ runner.temp }}/browser-sdk/*.tar.gz
-            ${{ runner.temp }}/browser-sdk/*.release.json
-            ${{ runner.temp }}/browser-sdk/*.files.json
-      - name: Publish exact immutable Browser SDK matrix and read back tag/assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 -B release/publish-browser-sdk.py --directory "$RUNNER_TEMP/browser-sdk"

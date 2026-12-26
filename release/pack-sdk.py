@@ -11,7 +11,7 @@ import os
 import subprocess
 import tempfile
 
-from sdk_version import BROWSER_SDK_VERSION
+from projection_dependencies import read_projection_lock
 
 
 def digest(path):
@@ -40,16 +40,15 @@ def pack(sdk, output, variant, platform, source_sha, build_directory):
     if not re.fullmatch(r"[0-9a-f]{40}", source_sha):
         raise ValueError("SDK requires the exact committed source SHA")
     platforms = {"linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64", "windows-amd64"}
-    if platform not in platforms or variant not in {"browser", "projection"}:
+    if platform not in platforms or variant != "projection":
         raise ValueError("Unsupported SDK platform or variant")
     if variant == "projection" and platform != "linux-amd64":
         raise ValueError("Projection currently requires the qualified Linux amd64 Scene ABI")
-    if not (sdk / "include/SpatialWeb/Browser/BrowserWidget.h").is_file():
-        raise ValueError("SDK lacks the browser public header")
-    if variant == "browser" and (sdk / "lib/cmake/SpatialWebProjection").exists():
-        raise ValueError("Ordinary Browser SDK cannot include optional Projection")
-    product = "SpatialWebBrowserSDK" if variant == "browser" else "SpatialWebProjectionSDK"
-    version = BROWSER_SDK_VERSION if variant == "browser" else "0.1.0"
+    if not (sdk / "include/SpatialWeb/Projection/SpatialWebBrowser.h").is_file():
+        raise ValueError("SDK lacks the spatial projection public header")
+    dependencies, dependency_lock = read_projection_lock()
+    product = "SpatialWebProjectionSDK"
+    version = "0.1.0"
     stem = f"{product}-{version}-{platform}"
     output.mkdir(parents=True, exist_ok=True)
     files = []
@@ -84,7 +83,7 @@ def pack(sdk, output, variant, platform, source_sha, build_directory):
         source = Path(__file__).resolve().parents[1] / "tests/consumer"
         optional = "ON" if variant == "projection" else "OFF"
         subprocess.run(["cmake", "-S", str(source), "-B", str(proof / "consumer"),
-            "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL", "-DCMAKE_PREFIX_PATH=" + str(relocated),
+            "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL", "-DCMAKE_PREFIX_PATH=" + str(relocated) + (";" + os.environ["CMAKE_PREFIX_PATH"].replace(os.pathsep, ";") if os.environ.get("CMAKE_PREFIX_PATH") else ""),
             "-DSPATIAL_WEB_TEST_COMPOSITION=" + optional,
             "-DSPATIAL_WEB_TEST_PROJECTION=" + optional], check=True, timeout=120)
         subprocess.run(["cmake", "--build", str(proof / "consumer"), "--config", "Release", "--parallel", "2"],
@@ -104,9 +103,8 @@ def pack(sdk, output, variant, platform, source_sha, build_directory):
         "msvc_runtime": "dynamic-release-/MD" if platform == "windows-amd64" else None,
         "archive": {"name": archive.name, "size_bytes": archive.stat().st_size, "sha256": digest(archive)},
         "file_manifest": {"name": inventory.name, "sha256": digest(inventory)},
-        "checks": ["sdk-component-install", "relocated-external-consumer-compile-link", "focused-browser-tests", "relocated-external-consumer-compile-link-run"]}
+        "checks": ["sdk-component-install", "relocated-external-consumer-compile-link", "focused-spatial-tests", "relocated-external-consumer-compile-link-run"]}
     if variant == "projection":
-        from projection_dependencies import read_projection_lock
         metadata["dependencies"], metadata["dependency_lock"] = read_projection_lock()
     (output / ("sdk-release.json" if variant == "projection" else stem + ".release.json")).write_text(json.dumps(metadata, indent=2) + "\n")
 

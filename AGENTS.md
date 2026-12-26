@@ -1,6 +1,6 @@
 # Spatial-Web agent guide
 
-Spatial-Web is the public browser library and standalone Spatial Browser shell. It owns interpretation, discovery, manifests and web composition. ForgePipe provides engine capabilities and SpatialPipe provides offline runtime capabilities through versioned packages. Browser and content SDK extraction plus the ordinary browser shell are present; root check validates declarations only. Native interaction and release qualification are separate gates.
+Spatial-Web owns spatial content composition, projection and the standalone Spatial Browser shell; its ordinary browser is the installed PipeBrowser SDK. It owns interpretation, discovery, manifests and web composition. ForgePipe provides engine capabilities and SpatialPipe provides offline runtime capabilities through versioned packages. Browser and content SDK extraction plus the ordinary browser shell are present; root check validates declarations only. Native interaction and release qualification are separate gates.
 
 ## Ownership and acceptance
 
